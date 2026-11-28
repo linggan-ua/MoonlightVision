@@ -2,6 +2,10 @@
 
 visionOS 原生的 Moonlight（Sunshine / GameStream）客户端，基于官方 `moonlight-ios` 的 Limelight 核心重写。
 
+[![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
+
+现在可以通过 TestFlight 加入公开测试，欢迎体验与反馈：https://testflight.apple.com/join/6189U5EH
+
 ## 功能
 
 - **主机与串流**：mDNS 自动发现、手动添加、PIN 配对、应用列表与封面缓存、启动/恢复应用（含 host busy）、Wake-on-LAN、隐藏应用、断线重连与前后台守卫。
@@ -49,6 +53,10 @@ xcodebuild -project "Moonlight Vision.xcodeproj" -scheme "Moonlight Vision" \
 # MoonlightVision (English)
 
 A native visionOS Moonlight client (Sunshine / GameStream), rebuilt on the Limelight core from the official `moonlight-ios`.
+
+[![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
+
+The public beta is available on TestFlight — feedback welcome: https://testflight.apple.com/join/6189U5EH
 
 ## Features
 

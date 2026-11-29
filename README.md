@@ -2,7 +2,7 @@
 
 visionOS 原生的 Moonlight（Sunshine / GameStream）客户端，基于官方 `moonlight-ios` 的 Limelight 核心重写。
 
-[![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
+[![TestFlight](https://camo.githubusercontent.com/fc26c1ab6167ddb863315ba42dc94c4841b9a8738293e191e787f9c830856845/68747470733a2f2f692e696d6775722e636f6d2f444868666d6d4b2e706e67)](https://testflight.apple.com/join/6189U5EH) [![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
 
 现在可以通过 TestFlight 加入公开测试，欢迎体验与反馈：https://testflight.apple.com/join/6189U5EH
 
@@ -54,7 +54,7 @@ xcodebuild -project "Moonlight Vision.xcodeproj" -scheme "Moonlight Vision" \
 
 A native visionOS Moonlight client (Sunshine / GameStream), rebuilt on the Limelight core from the official `moonlight-ios`.
 
-[![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
+[![TestFlight](https://camo.githubusercontent.com/fc26c1ab6167ddb863315ba42dc94c4841b9a8738293e191e787f9c830856845/68747470733a2f2f692e696d6775722e636f6d2f444868666d6d4b2e706e67)](https://testflight.apple.com/join/6189U5EH) [![TestFlight](https://img.shields.io/badge/TestFlight-Join%20the%20beta-0D96F6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/6189U5EH)
 
 The public beta is available on TestFlight — feedback welcome: https://testflight.apple.com/join/6189U5EH
 

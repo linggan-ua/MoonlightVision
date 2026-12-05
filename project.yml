@@ -2,7 +2,7 @@ name: Moonlight Vision
 options:
   minimumXcodeGenVersion: "2.45.0"
   deploymentTarget:
-    visionOS: "27.0"
+    visionOS: "26.0"
   developmentLanguage: en
   knownRegions:
     - en
@@ -54,7 +54,7 @@ targets:
   Moonlight Vision:
     type: application
     platform: visionOS
-    deploymentTarget: "27.0"
+    deploymentTarget: "26.0"
     sources:
       - path: App
       - path: Vendor/Limelight
@@ -84,7 +84,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "7"
         SDKROOT: xros
         SUPPORTED_PLATFORMS: "xros xrsimulator"
-        XROS_DEPLOYMENT_TARGET: "27.0"
+        XROS_DEPLOYMENT_TARGET: "26.0"
         SWIFT_OBJC_BRIDGING_HEADER: App/MoonlightVision-Bridging-Header.h
         SWIFT_OBJC_INTERFACE_HEADER_NAME: MoonlightVision-Swift.h
         INFOPLIST_FILE: App/Info.plist
@@ -128,7 +128,7 @@ targets:
   Moonlight VisionTests:
     type: bundle.unit-test
     platform: visionOS
-    deploymentTarget: "27.0"
+    deploymentTarget: "26.0"
     sources:
       - path: Tests
     dependencies:
@@ -146,7 +146,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "7"
         SDKROOT: xros
         SUPPORTED_PLATFORMS: "xros xrsimulator"
-        XROS_DEPLOYMENT_TARGET: "27.0"
+        XROS_DEPLOYMENT_TARGET: "26.0"
 
 packages:
   OpenSSL:

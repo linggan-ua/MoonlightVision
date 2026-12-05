@@ -61,6 +61,7 @@
 		66E1F72E945569BC290C6E3B /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BBFBC213172FECF6229296C /* VideoToolbox.framework */; };
 		6921C3B710DEBCFB735035E4 /* RtspParser.c in Sources */ = {isa = PBXBuildFile; fileRef = 080BCAA7B457E9135D89596C /* RtspParser.c */; };
 		6C95A9FD0B8FD621B51D2680 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09EF8B1CAA0B1C1B928649F2 /* HostListView.swift */; };
+		A7B8C9D0E1F2000100000002 /* UpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B8C9D0E1F2000100000001 /* UpdatesView.swift */; };
 		6DC66583039391A677584698 /* Stereo3DSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58969D420897AF62A3146745 /* Stereo3DSettingsView.swift */; };
 		6F682483D7D2D0648F76FB64 /* PlatformCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 36BCF42C3FD84A1EC8F92DE2 /* PlatformCrypto.c */; };
 		73C4156BE6CDE5E20AA00402 /* Connection.c in Sources */ = {isa = PBXBuildFile; fileRef = 22EDC52483C8B877C4E9BAE1 /* Connection.c */; };
@@ -202,6 +203,7 @@
 		08531E504CB31B77EDF38FFB /* TemporarySettings.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TemporarySettings.m; sourceTree = "<group>"; };
 		0913C96B10ABDADE61CF319B /* KeyboardSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KeyboardSupport.h; sourceTree = "<group>"; };
 		09EF8B1CAA0B1C1B928649F2 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
+		A7B8C9D0E1F2000100000001 /* UpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesView.swift; sourceTree = "<group>"; };
 		0A43BD49C0E6F88478F39948 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0A77802DF2870E8963C0C832 /* HDRParsingUtils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HDRParsingUtils.m; sourceTree = "<group>"; };
 		0CB8F42831C8F5CBACFF5141 /* Moonlight v1.1.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.1.xcdatamodel"; sourceTree = "<group>"; };
@@ -493,6 +495,7 @@
 			children = (
 				6EF7F86A0E1C0DB3E8BC02A4 /* HostListModel.swift */,
 				09EF8B1CAA0B1C1B928649F2 /* HostListView.swift */,
+				A7B8C9D0E1F2000100000001 /* UpdatesView.swift */,
 			);
 			path = Hosts;
 			sourceTree = "<group>";
@@ -1108,6 +1111,7 @@
 				F5FC1A2E9D1A806D1754FCE1 /* HapticContext.m in Sources */,
 				D9558608F40881370B432D16 /* HostListModel.swift in Sources */,
 				6C95A9FD0B8FD621B51D2680 /* HostListView.swift in Sources */,
+				A7B8C9D0E1F2000100000002 /* UpdatesView.swift in Sources */,
 				EA8A6BF1885E3E1CBB50F671 /* HostSessionModel.swift in Sources */,
 				38CFEEBE724F5722B16687D0 /* HostSessionView.swift in Sources */,
 				34A04BB1F7F7E7A9CEE23E5E /* HttpManager.m in Sources */,

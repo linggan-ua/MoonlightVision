@@ -277,3 +277,14 @@
 "Show or hide stream performance stats." = "Show or hide stream performance stats.";
 "Switch between screen touch and whole-screen touchpad." = "Switch between screen touch and whole-screen touchpad.";
 "Reconnect to the host." = "Reconnect to the host.";
+
+/* Changelog */
+"Changelog" = "Changelog";
+"changelog.b2.hls" = "New HLS Cinema Mode (experimental): dock the stream in system viewing environments such as the Mount Hood lake.\nNote: about 1–3 seconds of latency; curved screen, 3D, HDR fine-tuning, and touch/mouse capture are unavailable in this mode.";
+"changelog.b2.curved" = "Curved screen and atmosphere: deeper curvature, smoother transitions, and adjustable window corner radius; added Dim Surroundings.";
+"changelog.b2.hdr" = "HDR picture overhaul: more accurate colors and brighter highlights, still enabled automatically by the host; added an HDR quick panel to the control bar.";
+"changelog.b2.controls" = "Control bar: buttons now show gaze tooltips; the bar fades after 5 seconds of inactivity and brightens when you look at it.";
+"changelog.b2.compat" = "Compatibility and fixes: visionOS 26 is now the minimum; fixed reconnect black screens, motion-controller crashes, and audio mode not being remembered.";
+"changelog.b1.base" = "First TestFlight beta: a native visionOS client with mDNS discovery, manual add, PIN pairing, Wake-on-LAN, and app list/cover caching.";
+"changelog.b1.video" = "H.264 / HEVC / AV1 hardware decoding, HDR10, SBS 3D, and real-time 2D→3D.";
+"changelog.b1.audio" = "Stereo / 5.1 / 7.1 and spatial audio; gamepad, keyboard, mouse capture, touchpad, gaze-pinch, and virtual keyboard.";

@@ -11,6 +11,7 @@ struct HostListView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var model = HostListModel()
+    @State private var selectedTab = ProcessInfo.processInfo.arguments.contains("-updatesPreview") ? 2 : 0
     @State private var presentation = StreamPresentation.shared
     @State private var selection: String?
     @State private var showingAddHost = false
@@ -24,16 +25,24 @@ struct HostListView: View {
     @State private var showingDeleteConfirm = false
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             computersTab
                 .tabItem {
                     Label("Computers", systemImage: "desktopcomputer")
                 }
+                .tag(0)
 
             SettingsView(showsDoneButton: false)
                 .tabItem {
                     Label("Settings", systemImage: "gear")
                 }
+                .tag(1)
+
+            UpdatesView()
+                .tabItem {
+                    Label("Changelog", systemImage: "info.circle.fill")
+                }
+                .tag(2)
         }
         .task { model.start() }
         .onAppear { selectFirstIfNeeded() }

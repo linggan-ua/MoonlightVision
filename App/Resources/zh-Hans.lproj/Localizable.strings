@@ -273,3 +273,7 @@
 "Cinema Mode (HLS)" = "观影模式（HLS）";
 "Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "通过本地 HLS 封装送入苹果原生播放器，支持停靠到胡德山湖面等系统内置观影环境。会带来约 1–2 秒缓冲延迟；曲面屏、HDR 精细调节、3D 与触控/鼠键捕获在此模式下不可用。";
 "Buffering HLS stream…" = "正在缓冲 HLS 画面…";
+"Show or hide the virtual keyboard." = "显示或隐藏虚拟键盘。";
+"Show or hide stream performance stats." = "显示或隐藏串流性能统计。";
+"Switch between screen touch and whole-screen touchpad." = "在屏幕直触与全屏触控板之间切换。";
+"Reconnect to the host." = "重新连接到主机。";

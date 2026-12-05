@@ -273,3 +273,7 @@
 "Cinema Mode (HLS)" = "Cinema Mode (HLS)";
 "Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled.";
 "Buffering HLS stream…" = "Buffering HLS stream…";
+"Show or hide the virtual keyboard." = "Show or hide the virtual keyboard.";
+"Show or hide stream performance stats." = "Show or hide stream performance stats.";
+"Switch between screen touch and whole-screen touchpad." = "Switch between screen touch and whole-screen touchpad.";
+"Reconnect to the host." = "Reconnect to the host.";

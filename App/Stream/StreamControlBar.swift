@@ -13,6 +13,7 @@ struct StreamControlBar: View {
     let isEnded: Bool
     let is3DEnabled: Bool
     let canToggle3D: Bool
+    var isStreaming: Bool = true
     @Binding var volume: Double
     @Binding var showStats: Bool
     @Binding var showKeyboard: Bool
@@ -27,6 +28,7 @@ struct StreamControlBar: View {
     @State private var suppress3DChange = false
     @State private var showWindowPopover = false
     @State private var showHDRPopover = false
+    @State private var interactionNonce = 0
 
     private enum QuickAudioMode: String, CaseIterable, Identifiable {
         case stereo
@@ -98,11 +100,13 @@ struct StreamControlBar: View {
                 Label("Keyboard", systemImage: "keyboard")
             }
             .toggleStyle(.button)
+            .help("Show or hide the virtual keyboard.")
 
             Toggle(isOn: $showStats) {
                 Label("Stats", systemImage: "chart.bar.xaxis")
             }
             .toggleStyle(.button)
+            .help("Show or hide stream performance stats.")
 
             Toggle(isOn: $settings.dimSurroundings) {
                 Label("Dim Surroundings", systemImage: settings.dimSurroundings ? "moon.fill" : "sun.max")
@@ -131,6 +135,7 @@ struct StreamControlBar: View {
             .help("Show the stream as side-by-side 3D. Long-press for 3D settings.")
             .simultaneousGesture(
                 LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                    interactionNonce += 1
                     suppress3DChange = true
                     onShow3DSettings()
                     Task { @MainActor in
@@ -207,8 +212,34 @@ struct StreamControlBar: View {
             .help("Open the stream settings window.")
         }
         .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
         .padding(12)
         .glassBackgroundEffect()
+        .controlBarGazeVisibility(
+            isActiveStream: isStreaming && !isEnded,
+            isInteracting: showWindowPopover || showHDRPopover,
+            interactionTrigger: interactionNonce
+        )
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                interactionNonce += 1
+            }
+        )
+        .onChange(of: volume) { _, _ in
+            interactionNonce += 1
+        }
+        .onChange(of: showKeyboard) { _, _ in
+            interactionNonce += 1
+        }
+        .onChange(of: showStats) { _, _ in
+            interactionNonce += 1
+        }
+        .onChange(of: settings.dimSurroundings) { _, _ in
+            interactionNonce += 1
+        }
+        .onChange(of: settings.mouseInputMode) { _, _ in
+            interactionNonce += 1
+        }
         .onChange(of: settings.hdrEnabled) { _, enabled in
             if !enabled {
                 showHDRPopover = false
@@ -345,5 +376,101 @@ private func popoverSliderRow(
             .buttonStyle(.borderless)
             .accessibilityLabel(Text("Reset"))
         }
+    }
+}
+
+private struct ControlBarOpacityHoverEffect: CustomHoverEffect {
+    let dimmedOpacity: Double
+    let idleDelaySeconds: Double
+    let isIdleDimmed: Bool
+
+    func body(content: Content) -> some CustomHoverEffect {
+        content
+            .hoverEffect { effect, isActive, _ in
+                effect.animation(
+                    isActive
+                        ? .easeOut(duration: 0.2)
+                        : .easeInOut(duration: 0.6).delay(idleDelaySeconds)
+                ) { content in
+                    content.opacity(isActive ? 1.0 : dimmedOpacity)
+                }
+            }
+            .hoverEffectPhaseOverride(isIdleDimmed ? nil : .active)
+    }
+}
+
+private struct ControlBarGazeVisibilityModifier: ViewModifier {
+    let isActiveStream: Bool
+    let isInteracting: Bool
+    let interactionTrigger: Int
+    let dimmedOpacity: Double
+    let idleDelaySeconds: Double
+
+    @State private var isIdleDimmed = false
+    @State private var idleTask: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .hoverEffect(
+                ControlBarOpacityHoverEffect(
+                    dimmedOpacity: dimmedOpacity,
+                    idleDelaySeconds: idleDelaySeconds,
+                    isIdleDimmed: isIdleDimmed
+                )
+            )
+            .onAppear {
+                scheduleIdleDimIfNeeded()
+            }
+            .onDisappear {
+                idleTask?.cancel()
+                idleTask = nil
+            }
+            .onChange(of: isActiveStream) { _, _ in
+                scheduleIdleDimIfNeeded()
+            }
+            .onChange(of: isInteracting) { _, _ in
+                scheduleIdleDimIfNeeded()
+            }
+            .onChange(of: interactionTrigger) { _, _ in
+                scheduleIdleDimIfNeeded()
+            }
+    }
+
+    private func scheduleIdleDimIfNeeded() {
+        idleTask?.cancel()
+        idleTask = nil
+        if isIdleDimmed {
+            withAnimation(.easeOut(duration: 0.2)) {
+                isIdleDimmed = false
+            }
+        }
+        guard isActiveStream, !isInteracting else { return }
+        idleTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(idleDelaySeconds))
+            guard !Task.isCancelled, isActiveStream, !isInteracting else { return }
+            withAnimation(.easeInOut(duration: 0.6)) {
+                isIdleDimmed = true
+            }
+        }
+    }
+}
+
+extension View {
+    func controlBarGazeVisibility(
+        isActiveStream: Bool = true,
+        isInteracting: Bool = false,
+        interactionTrigger: Int = 0,
+        dimmedOpacity: Double = 0.25,
+        idleDelaySeconds: Double = 5.0
+    ) -> some View {
+        modifier(
+            ControlBarGazeVisibilityModifier(
+                isActiveStream: isActiveStream,
+                isInteracting: isInteracting,
+                interactionTrigger: interactionTrigger,
+                dimmedOpacity: dimmedOpacity,
+                idleDelaySeconds: idleDelaySeconds
+            )
+        )
     }
 }

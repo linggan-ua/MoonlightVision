@@ -339,6 +339,7 @@ private struct StreamControlsView: View {
             isEnded: isEnded,
             is3DEnabled: model.videoMode == .sideBySide3D,
             canToggle3D: model.isStreaming,
+            isStreaming: model.isStreaming,
             volume: Binding(
                 get: { model.volume },
                 set: { model.volume = $0 }

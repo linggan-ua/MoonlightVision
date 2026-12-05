@@ -21,6 +21,7 @@ struct HLSCinemaStreamView: View {
     let onOpenSettings: () -> Void
 
     @State private var showRestartPrompt = false
+    @State private var interactionNonce = 0
 
     private var isEnded: Bool {
         if case .ended = model.phase { return true }
@@ -88,20 +89,33 @@ struct HLSCinemaStreamView: View {
                     Label("Reconnect", systemImage: "arrow.clockwise")
                 }
                 .disabled(model.isRestarting)
+                .help("Reconnect to the host.")
 
                 Button(action: onOpenSettings) {
                     Label("Settings", systemImage: "slider.horizontal.3")
                 }
+                .help("Open the stream settings window.")
 
                 Button(role: .destructive, action: onExit) {
                     Label("Disconnect", systemImage: "xmark.circle")
                 }
+                .help("Disconnect. The game keeps running on the host.")
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .glassBackgroundEffect(in: Capsule())
+            .controlBarGazeVisibility(
+                isActiveStream: model.isStreaming && model.hlsStreamURL != nil && !isEnded,
+                isInteracting: showRestartPrompt,
+                interactionTrigger: interactionNonce
+            )
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    interactionNonce += 1
+                }
+            )
         }
         .alert(
             "Some settings require restarting the stream to take effect.",

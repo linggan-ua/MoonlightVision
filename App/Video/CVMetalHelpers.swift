@@ -292,9 +292,9 @@ class CVMetalHelpers {
             case kCVPixelFormatType_32BGRA,
                  kCVPixelFormatType_Lossless_32BGRA,
                  kCVPixelFormatType_Lossy_32BGRA:
-                return [.bgra8Unorm_srgb, .invalid]
+                return [.bgra8Unorm, .invalid]
             case kCVPixelFormatType_32RGBA:
-                return [.rgba8Unorm_srgb, .invalid]
+                return [.rgba8Unorm, .invalid]
 
             // HDR RGBA formats
             case kCVPixelFormatType_64RGBAHalf:

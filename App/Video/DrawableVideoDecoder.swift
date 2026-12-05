@@ -35,14 +35,11 @@ struct HDRParams {
     var hdrGradeFlags: UInt32 = 0
     /// HDR-mode SDR white level; 1.0 = neutral, lower dims SDR content.
     var sdrBrightness: Float = 1.0
-    /// Tone-map peak in EDR units (1.0 = SDR white). 2.0 matches the old
-    /// visionOS hardcode; higher values let HDR highlights go brighter.
+    /// HDR headroom setting (1.1...4.0; 2.0 = 1:1 native HDR highlights).
     var edrHeadroom: Float = 2.0
     /// Host SDR white point in nits. PQ is normalised by this so the host's
     /// desktop white maps to EDR 1.0 (the window's SDR white), not 1.48x/2.36x.
-    var sdrWhiteNits: Float = 203.0
-    /// 0 = Display P3, 1 = BT.709. Selects the presentation gamut.
-    var outputGamut: UInt32 = 0
+    var sdrWhiteNits: Float = 239.8
 }
 
 /// ChromaHalo / Chromosphere: halo drawable / RealityKit texture size is full frame `>> mipShift`.
@@ -71,7 +68,7 @@ private struct ShaderHDRParams {
     var primariesType: UInt32         // 0=709/P3, 1=2020, 2=SMPTE-C (gamut selector)
     var extendedScene: UInt32        // 1 = HDR + non-PQ (matches `Shaders.metal` ShaderHDRParams.extendedScene)
     var reserved0:      UInt32 = 0
-    var edrHeadroom:    Float          // Tone map ceiling (2.0 on visionOS)
+    var edrHeadroom:    Float          // HDR headroom setting 1.1...4.0 (default 2.0)
     var pad:            Float = 0
     var alignPad:       SIMD2<Float> = .zero
     /// Sunshine maxCLL / maxFALL (nits); 0 = omit CLL-driven shoulder (see `Shaders.metal` hdrUchimuraShoulderP).
@@ -87,75 +84,61 @@ private struct ShaderHDRParams {
 // Eliminates all if/else branching in the fragment shader.
 // Coefficients from ITU-R BT.709-6, BT.2020-2, BT.601-7.
 func buildYUVMatrix(matrixType: UInt32, isFullRange: Bool, is10Bit: Bool) -> (simd_float3x3, simd_float3) {
-    let yBlack:  Float = isFullRange ? 0.0        : (is10Bit ? 64.0  / 1023.0 : 16.0  / 255.0)
-    let uvCenter: Float =               is10Bit ? 512.0 / 1023.0 : 128.0 / 255.0
-    let yScale:  Float = isFullRange ? 1.0        : (is10Bit ? 1023.0 / 876.0  : 255.0 / 219.0)
+    let yBlack: Float
+    let uvCenter: Float
+    let yScale: Float
+    let cScale: Float
+    if is10Bit {
+        // CoreVideo 10-bit bi-planar stores 10-bit samples left-aligned in UInt16 (V << 6).
+        // Metal r16Unorm/rg16Unorm divides by 65535.0, not 1023 * 64 = 65472.0.
+        yBlack   = isFullRange ? 0.0 : (64.0 * 64.0) / 65535.0
+        uvCenter = (512.0 * 64.0) / 65535.0
+        yScale   = isFullRange ? (65535.0 / (1023.0 * 64.0)) : (65535.0 / (876.0 * 64.0))
+        cScale   = isFullRange ? (65535.0 / (1023.0 * 64.0)) : (65535.0 / (896.0 * 64.0))
+    } else {
+        yBlack   = isFullRange ? 0.0 : 16.0 / 255.0
+        uvCenter = 128.0 / 255.0
+        yScale   = isFullRange ? 1.0 : 255.0 / 219.0
+        cScale   = isFullRange ? 1.0 : 255.0 / 224.0
+    }
 
     let offset = simd_float3(yBlack, uvCenter, uvCenter)
 
     let m: simd_float3x3
     switch matrixType {
-    case 1: // BT.2020
-        if isFullRange {
-            m = simd_float3x3(columns: (
-                simd_float3( 1.0,      1.0,      1.0     ),
-                simd_float3( 0.0,     -0.164553, 1.8814  ),
-                simd_float3( 1.4746,  -0.571353, 0.0     )
-            ))
-        } else {
-            let s = yScale
-            m = simd_float3x3(columns: (
-                simd_float3( s,        s,        s       ),
-                simd_float3( 0.0,     -0.18732610 * s, 2.14177232 * s ),
-                simd_float3( 1.67867411 * s, -0.65042432 * s, 0.0 )
-            ))
-        }
+    case 1: // BT.2020 NCL
+        m = simd_float3x3(columns: (
+            simd_float3( yScale,          yScale,           yScale ),
+            simd_float3( 0.0,            -0.16455313 * cScale, 1.8814 * cScale ),
+            simd_float3( 1.4746 * cScale, -0.57135313 * cScale, 0.0 )
+        ))
     case 2: // BT.601 / SMPTE-C
-        if isFullRange {
-            m = simd_float3x3(columns: (
-                simd_float3( 1.0,      1.0,      1.0     ),
-                simd_float3( 0.0,     -0.344136, 1.77200 ),
-                simd_float3( 1.40200, -0.714136, 0.0     )
-            ))
-        } else {
-            let s = yScale
-            m = simd_float3x3(columns: (
-                simd_float3( s,        s,        s       ),
-                simd_float3( 0.0,     -0.391762 * s, 2.017232 * s ),
-                simd_float3( 1.596027 * s, -0.812968 * s, 0.0 )
-            ))
-        }
+        m = simd_float3x3(columns: (
+            simd_float3( yScale,          yScale,           yScale ),
+            simd_float3( 0.0,            -0.34413629 * cScale, 1.772 * cScale ),
+            simd_float3( 1.402 * cScale, -0.71413629 * cScale, 0.0 )
+        ))
     default: // BT.709
-        if isFullRange {
-            m = simd_float3x3(columns: (
-                simd_float3( 1.0,      1.0,      1.0     ),
-                simd_float3( 0.0,     -0.187324, 1.8556  ),
-                simd_float3( 1.5748,  -0.468124, 0.0     )
-            ))
-        } else {
-            let s = yScale
-            m = simd_float3x3(columns: (
-                simd_float3( s,        s,        s       ),
-                simd_float3( 0.0,     -0.21324861 * s, 2.11240179 * s ),
-                simd_float3( 1.79274107 * s, -0.53290933 * s, 0.0 )
-            ))
-        }
+        m = simd_float3x3(columns: (
+            simd_float3( yScale,           yScale,           yScale ),
+            simd_float3( 0.0,             -0.18732427 * cScale, 1.8556 * cScale ),
+            simd_float3( 1.5748 * cScale, -0.46812427 * cScale, 0.0 )
+        ))
     }
     return (m, offset)
 }
 
 // Must match FullHDRParams in Shaders.metal exactly.
 private struct ShaderFullHDRParams {
-    var boost:       Float
-    var contrast:    Float
-    var saturation:  Float
-    var brightness:  Float
-    var pqExposure:  Float
-    var mode:        Int32
+    var boost:         Float
+    var contrast:      Float
+    var saturation:    Float
+    var brightness:    Float
+    var pqExposure:    Float
+    var mode:          Int32
     var hdrGradeFlags: UInt32
     var sdrBrightness: Float
-    var sdrWhiteNits: Float
-    var outputGamut: UInt32
+    var sdrWhiteNits:  Float
 }
 
 /// Buffer 0 for TestFlight SDR fragments (`copyFragmentShaderHDR_EDR` / `_HEVC_EDR`) — matches `LegacySDRFrameParams` in Shaders.metal.
@@ -206,8 +189,8 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
     /// If true, we'll do pacing logic in displayLink
     private var framePacing: Bool = false
 
-    /// Store parameter set data for H.264 / HEVC
-    private var parameterSetBuffers: [[UInt8]] = []
+    /// Packs Annex-B / AV1 frames and parameter sets into CoreMedia buffers.
+    private let samplePacker = StreamSampleBufferPacker()
 
     /// HDR metadata
     private var masteringDisplayColorVolume: Data?
@@ -302,21 +285,9 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
     private let renderStateLock = NSLock()
     private var renderingPaused = false
 
-    /// Flat HDR validation target: a CAMetalLayer with an EDR colorspace,
-    /// bypassing RealityKit's texture/material clamp.
-    private let flatLayerLock = NSLock()
-    private var flatHDRLayer: CAMetalLayer?
-    private var flatHDRLayerEnabled = false
-    private var flatDrawableFailureLogged = false
-    /// BGR10A2Unorm; the visionOS SDK does not tag this case, so use its raw value.
-    private static let flatPQPixelFormat: MTLPixelFormat =
-        MTLPixelFormat(rawValue: 94) ?? .bgra10_xr
-
     private var copyPipelineState: MTLRenderPipelineState?
     private var copyPipelineFormat: MTLPixelFormat?
     private var copyPipelineStateYUV: MTLRenderPipelineState?
-    private var copyPipelineStateFlatPQ: MTLRenderPipelineState?
-    private var copyPipelineStateFlatPQYUV: MTLRenderPipelineState?
     private var lastCopyFragment: String?
 
     // ChromaHalo: downsampled drawable queue for the edge bloom layer
@@ -411,47 +382,6 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         renderStateLock.lock()
         defer { renderStateLock.unlock() }
         return renderingPaused
-    }
-
-    /// Switches the output between the RealityKit drawable queue and a flat
-    /// CAMetalLayer used to validate true EDR output.
-    func setFlatHDRLayer(_ layer: CAMetalLayer?, enabled: Bool) {
-        flatLayerLock.lock()
-        flatHDRLayer = layer
-        flatHDRLayerEnabled = enabled
-        flatLayerLock.unlock()
-
-        guard let layer else { return }
-        layer.device = mtlDevice
-        layer.pixelFormat = Self.flatPQPixelFormat
-        layer.framebufferOnly = true
-        layer.isOpaque = true
-        layer.contentsGravity = .resizeAspect
-        layer.colorspace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
-        layer.wantsExtendedDynamicRangeContent = true
-        layer.toneMapMode = .never
-        if #available(visionOS 26.0, *) {
-            layer.preferredDynamicRange = .high
-            layer.contentsHeadroom = 8.0
-        }
-        if videoWidth > 0, videoHeight > 0 {
-            layer.drawableSize = CGSize(width: videoWidth, height: videoHeight)
-        }
-        NSLog(
-            "[DrawableVideoDecoder] Flat HDR %@ (drawable %.0fx%.0f, colorspace=%@, headroom=%.1f)",
-            enabled ? "enabled" : "disabled",
-            layer.drawableSize.width,
-            layer.drawableSize.height,
-            String(describing: layer.colorspace),
-            layer.contentsHeadroom
-        )
-    }
-
-    private func flatLayerSnapshot() -> (layer: CAMetalLayer, enabled: Bool)? {
-        flatLayerLock.lock()
-        defer { flatLayerLock.unlock() }
-        guard let layer = flatHDRLayer else { return nil }
-        return (layer, flatHDRLayerEnabled)
     }
 
     func decompressionOutputCallback(
@@ -664,43 +594,15 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             print("[DrawableVideoDecoder] PF=\(fmtStr), planes=\(planeCount), hdr=\(streamIsHDR), isPQ=\(isPQ), tfDesc=\(tfDesc), fullRange=\(isFullRange==1), 10bit=\(is10Bit==1), matrix=\(matrixType), primaries=\(primariesType)\(cllLog)")
         }
 
-        let flatTarget = flatLayerSnapshot()
-        let isFlatTarget = flatTarget?.enabled == true
-        let targetTexture: MTLTexture
-        var metalDrawable: CAMetalDrawable?
-        var presentReality: (() -> Void)?
-
-        if isFlatTarget, let layer = flatTarget?.layer {
-            guard let drawable = layer.nextDrawable() else {
-                if !flatDrawableFailureLogged {
-                    flatDrawableFailureLogged = true
-                    NSLog(
-                        "[DrawableVideoDecoder] Flat HDR: nextDrawable nil (drawable %.0fx%.0f)",
-                        layer.drawableSize.width,
-                        layer.drawableSize.height
-                    )
-                }
-                commandBuffer.commit()
-                return
-            }
-            flatDrawableFailureLogged = false
-            targetTexture = drawable.texture
-            metalDrawable = drawable
-        } else {
-            guard let drawable = try? drawableQueue?.nextDrawable() else {
-                commandBuffer.commit()
-                return
-            }
-            targetTexture = drawable.texture
-            presentReality = { drawable.present() }
+        guard let drawable = try? drawableQueue?.nextDrawable() else {
+            commandBuffer.commit()
+            return
         }
+        let targetTexture = drawable.texture
+        let presentReality: () -> Void = { drawable.present() }
 
         let outputWidth = targetTexture.width
         let outputHeight = targetTexture.height
-        let targetFormat = isFlatTarget
-            ? (flatTarget?.layer.pixelFormat ?? metalFormat)
-            : metalFormat
-        let isFlatPQ = isFlatTarget && targetFormat == Self.flatPQPixelFormat
         // The drawable is double width whenever 3D is enabled, even if this
         // frame could not be converted; keeping per-eye halves in that case
         // shows a mono picture instead of a stretched side-by-side one.
@@ -718,23 +620,13 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         }()
 
         // One EDR-capable fragment path handles both PQ HDR and SDR: the
-        // shader linearises SDR and gamut-maps it to the float drawable.
+        // shader linearises SDR and gamut-maps it to Extended Linear sRGB.
         let fragment = isBiPlanar
             ? "copyFragmentShaderHDR_HDRUnified"
             : "copyFragmentShaderHEVC_HDRUnified"
 
         if isBiPlanar {
-            if isFlatPQ {
-                if copyPipelineStateFlatPQYUV == nil || lastCopyFragment != fragment {
-                    copyPipelineStateFlatPQYUV = buildCopyPipeline(fragment: fragment, format: targetFormat)
-                    lastCopyFragment = fragment
-                    guard copyPipelineStateFlatPQYUV != nil else {
-                        print("DrawableVideoDecoder: Failed to build flat PQ YUV pipeline")
-                        commandBuffer.commit()
-                        return
-                    }
-                }
-            } else if copyPipelineStateYUV == nil || lastCopyFragment != fragment {
+            if copyPipelineStateYUV == nil || lastCopyFragment != fragment {
                 copyPipelineStateYUV = buildCopyPipeline(fragment: fragment)
                 lastCopyFragment = fragment
                 guard copyPipelineStateYUV != nil else {
@@ -744,17 +636,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
                 }
             }
         } else {
-            if isFlatPQ {
-                if copyPipelineStateFlatPQ == nil || lastCopyFragment != fragment {
-                    copyPipelineStateFlatPQ = buildCopyPipeline(fragment: fragment, format: targetFormat)
-                    lastCopyFragment = fragment
-                    guard copyPipelineStateFlatPQ != nil else {
-                        print("DrawableVideoDecoder: Failed to build flat PQ single-plane pipeline")
-                        commandBuffer.commit()
-                        return
-                    }
-                }
-            } else if copyPipelineState == nil || lastCopyFragment != fragment {
+            if copyPipelineState == nil || lastCopyFragment != fragment {
                 copyPipelineState = buildCopyPipeline(fragment: fragment)
                 lastCopyFragment = fragment
                 guard copyPipelineState != nil else {
@@ -775,12 +657,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             return
         }
 
-        let pipeline: MTLRenderPipelineState
-        if isFlatPQ {
-            pipeline = isBiPlanar ? copyPipelineStateFlatPQYUV! : copyPipelineStateFlatPQ!
-        } else {
-            pipeline = isBiPlanar ? copyPipelineStateYUV! : copyPipelineState!
-        }
+        let pipeline = isBiPlanar ? copyPipelineStateYUV! : copyPipelineState!
         renderEncoder.setRenderPipelineState(pipeline)
 
         // Buffer 0: ShaderHDRParams — frame signal description.
@@ -789,19 +666,25 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         let neutralParams = HDRParams(
             boost: 1.0, contrast: 1.0, saturation: 1.0, brightness: 0.0,
             pqExposure: 1.0, mode: 0, sdrBrightness: 1.0, edrHeadroom: 2.0,
-            sdrWhiteNits: 203.0, outputGamut: 0
+            sdrWhiteNits: 239.8
         )
         let userParams: HDRParams = streamIsHDR
             ? (hdrSettingsProvider?() ?? neutralParams)
             : neutralParams
 
-        // visionOS has no public numeric EDR headroom; default to 2.0 and let
-        // the user trim within it.
+        // Match the 1.1...4.0 headroom slider (default 2.0 = 1:1 native highlights).
         let edrHeadroom: Float = {
             guard streamIsHDR, let params = hdrSettingsProvider?(), params.edrHeadroom > 0 else {
                 return 2.0
             }
             return params.edrHeadroom
+        }()
+
+        let resolvedMaxContentNits: Float = {
+            guard streamIsHDR, hdrMetadata.maxContentLightLevel > 0 else {
+                return 0
+            }
+            return Float(hdrMetadata.maxContentLightLevel)
         }()
 
         let is10BitBool = is10Bit == 1
@@ -816,7 +699,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             edrHeadroom:       edrHeadroom,
             pad:               0,
             alignPad:          .zero,
-            maxContentNits:    streamIsHDR ? Float(hdrMetadata.maxContentLightLevel) : 0,
+            maxContentNits:    resolvedMaxContentNits,
             maxFrameAvgNits:   streamIsHDR ? Float(hdrMetadata.maxFrameAverageLightLevel) : 0,
             padHdrMeta:        .zero,
             yuvMatrix:         yuvMatrix,
@@ -833,8 +716,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             mode:       userParams.mode,
             hdrGradeFlags: userParams.hdrGradeFlags,
             sdrBrightness: streamIsHDR ? userParams.sdrBrightness : 1.0,
-            sdrWhiteNits: max(userParams.sdrWhiteNits, 80.0),
-            outputGamut: isFlatTarget ? 2 : userParams.outputGamut
+            sdrWhiteNits: max(userParams.sdrWhiteNits, 80.0)
         )
         renderEncoder.setFragmentBytes(&fullParams, length: MemoryLayout<ShaderFullHDRParams>.size, index: 1)
 
@@ -926,8 +808,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         }
 
         // ChromaHalo: rim (mip 0) → two rounds separable blur (Ambilight diffusion) → temporal on final V-pass.
-        if !isFlatTarget,
-           chromaHaloIntensity > 0.0,
+        if chromaHaloIntensity > 0.0,
            let haloQueue = chromaHaloQueue,
            let haloDrawable = try? haloQueue.nextDrawable() {
 
@@ -1082,11 +963,8 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             haloDrawable.present()
         }
 
-        if let metalDrawable {
-            commandBuffer.present(metalDrawable)
-        }
         commandBuffer.addCompletedHandler { [weak self] _ in
-            presentReality?()
+            presentReality()
             self?.noteFramePresented()
         }
         commandBuffer.commit()
@@ -1217,10 +1095,6 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         }
         let outputWidth = Int(videoWidth) * stereoOutputMultiplier
         let outputHeight = Int(videoHeight)
-
-        if let flat = flatLayerSnapshot() {
-            flat.layer.drawableSize = CGSize(width: outputWidth, height: outputHeight)
-        }
 
         NSLog(
             "[Video] rebuild drawable queues %dx%d multiplier=%d",
@@ -1496,7 +1370,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         
         // Clear all decoder state
         formatDesc = nil
-        parameterSetBuffers.removeAll()
+        samplePacker.removeAllParameterSets()
         masteringDisplayColorVolume = nil
         contentLightLevelInfo = nil
         colorDescriptionLock.lock()
@@ -1590,15 +1464,17 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
                     || bufferType == BUFFER_TYPE_SPS
                     || bufferType == BUFFER_TYPE_PPS
                 {
-                    let startLen = (dataPtr[2] == 0x01) ? 3 : 4
-                    let newData = Data(bytes: dataPtr + startLen, count: Int(length) - startLen)
-                    parameterSetBuffers.append([UInt8](newData))
+                    samplePacker.appendParameterSet(dataPtr, length: length)
                 }
                 return DR_OK
             }
 
-            if let formatDesc = recreateFormatDescriptionForIDR(
-                dataPtr: dataPtr, length: length
+            if let formatDesc = samplePacker.recreateFormatDescriptionForIDR(
+                videoFormat: videoFormat,
+                dataPtr: dataPtr,
+                length: length,
+                masteringDisplayColorVolume: masteringDisplayColorVolume,
+                contentLightLevelInfo: contentLightLevelInfo
             ) {
                 self.formatDesc = formatDesc
                 updateColorDescriptionCache()
@@ -1717,11 +1593,15 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
             return DR_NEED_IDR
         }
 
-        guard let sampleBuffer = createSampleBuffer(
+        guard let sampleBuffer = samplePacker.createSampleBuffer(
+            videoFormat: videoFormat,
             dataPtr: dataPtr,
             length: Int(length),
             formatDesc: formatDesc,
-            decodeUnit: decodeUnit
+            presentationTime: CMTimeMake(
+                value: Int64(decodeUnit.pointee.presentationTimeUs),
+                timescale: 1_000_000
+            )
         ) else {
             return DR_NEED_IDR
         }
@@ -1744,355 +1624,6 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         }
 
         return DR_OK
-    }
-
-    // MARK: - Helper: Recreate Format Description for IDR
-
-    private func recreateFormatDescriptionForIDR(
-        dataPtr: UnsafeMutablePointer<UInt8>,
-        length: Int32
-    ) -> CMVideoFormatDescription? {
-        // Freed old formatDesc
-        if let old = formatDesc {
-            // CFRelease(old)
-            formatDesc = nil
-        }
-
-        // If's H.264 or HEVC, gather parameter sets. Each keyframe carries a
-        // fresh copy, so consume them here; keeping old sets would build the
-        // format description from duplicates and break decoding.
-        if (videoFormat & VIDEO_FORMAT_MASK_H264) != 0 {
-            let desc = createH264FormatDescription()
-            parameterSetBuffers.removeAll(keepingCapacity: true)
-            return desc
-        } else if (videoFormat & VIDEO_FORMAT_MASK_H265) != 0 {
-            let desc = createHEVCFormatDescription()
-            parameterSetBuffers.removeAll(keepingCapacity: true)
-            return desc
-        } else if (videoFormat & VIDEO_FORMAT_MASK_AV1) != 0 {
-            // For AV1, parse IDR frame to create a format desc
-            parameterSetBuffers.removeAll(keepingCapacity: true)
-            let frameData = Data(bytesNoCopy: dataPtr, count: Int(length), deallocator: .none)
-            return createAV1FormatDescriptionForIDRFrame(frameData)
-        } else {
-            // Unsupported video format - return nil to request IDR
-            return nil
-        }
-    }
-
-    /// Calls `body` with a pointer into each parameter set while every buffer
-    /// is guaranteed to stay alive. `UnsafePointer(_:)` alone only promises
-    /// that for the duration of the initializer call.
-    private static func withParameterSetPointers<T>(
-        _ sets: [[UInt8]],
-        _ body: ([UnsafePointer<UInt8>], [Int]) -> T
-    ) -> T {
-        func recurse(
-            _ index: Int,
-            _ pointers: [UnsafePointer<UInt8>],
-            _ sizes: [Int]
-        ) -> T {
-            guard index < sets.count else { return body(pointers, sizes) }
-            return sets[index].withUnsafeBufferPointer { buffer in
-                guard let base = buffer.baseAddress else {
-                    return recurse(index + 1, pointers, sizes)
-                }
-                return recurse(
-                    index + 1,
-                    pointers + [base],
-                    sizes + [buffer.count]
-                )
-            }
-        }
-        return recurse(0, [], [])
-    }
-
-    /// Creates an H.264 `CMVideoFormatDescription` from the stored `parameterSetBuffers`.
-    private func createH264FormatDescription() -> CMVideoFormatDescription? {
-        let sets = parameterSetBuffers
-        guard !sets.isEmpty else { return nil }
-
-        var formatDesc: CMFormatDescription?
-        let status = Self.withParameterSetPointers(sets) { pointers, sizes in
-            CMVideoFormatDescriptionCreateFromH264ParameterSets(
-                allocator: kCFAllocatorDefault,
-                parameterSetCount: pointers.count,
-                parameterSetPointers: pointers,
-                parameterSetSizes: sizes,
-                nalUnitHeaderLength: Int32(NAL_LENGTH_PREFIX_SIZE),
-                formatDescriptionOut: &formatDesc
-            )
-        }
-
-        if status != noErr {
-            print("Failed to create H264 format description: \(status)")
-            return nil
-        }
-        return formatDesc
-    }
-
-    /// Creates an HEVC `CMVideoFormatDescription` from the stored `parameterSetBuffers`.
-    private func createHEVCFormatDescription() -> CMVideoFormatDescription? {
-        let sets = parameterSetBuffers
-        guard !sets.isEmpty else { return nil }
-
-        // Prepare metadata dictionary
-        let videoFormatParams = NSMutableDictionary()
-
-        if let contentLightLevelInfo = contentLightLevelInfo {
-            videoFormatParams.setObject(contentLightLevelInfo, forKey: kCMFormatDescriptionExtension_ContentLightLevelInfo as NSString)
-        }
-        if let masteringDisplayColorVolume = masteringDisplayColorVolume {
-            videoFormatParams.setObject(masteringDisplayColorVolume, forKey: kCMFormatDescriptionExtension_MasteringDisplayColorVolume as NSString)
-        }
-
-        var formatDesc: CMFormatDescription?
-        let status = Self.withParameterSetPointers(sets) { pointers, sizes in
-            CMVideoFormatDescriptionCreateFromHEVCParameterSets(
-                allocator: kCFAllocatorDefault,
-                parameterSetCount: pointers.count,
-                parameterSetPointers: pointers,
-                parameterSetSizes: sizes,
-                nalUnitHeaderLength: Int32(NAL_LENGTH_PREFIX_SIZE),
-                extensions: videoFormatParams as CFDictionary,
-                formatDescriptionOut: &formatDesc
-            )
-        }
-
-        if status != noErr {
-            print("Failed to create HEVC format description: \(status)")
-            return nil
-        }
-        return formatDesc
-    }
-
-    /// Creates an AV1 `CMVideoFormatDescription` from the data for an IDR frame.
-    private func createAV1FormatDescriptionForIDRFrame(_ frameData: Data) -> CMVideoFormatDescription? {
-        do {
-            return try frameData.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) -> CMVideoFormatDescription in
-                var mutableBuffer = UnsafeMutableBufferPointer<UInt8>(mutating: buffer.bindMemory(to: UInt8.self))
-                let fd = try CMVideoFormatDescriptionCreateFromAV1SequenceHeaderOBUWithAV1C(
-                    mutableBuffer,
-                    masteringDisplayColorVolume: masteringDisplayColorVolume,
-                    contentLightLevelInfo: contentLightLevelInfo
-                )
-                return fd as CMVideoFormatDescription
-            }
-        } catch {
-            print("AV1 format description creation failed: \(error)")
-            return nil
-        }
-    }
-
-    // MARK: - Creating a Sample Buffer
-
-    private func createSampleBuffer(
-        dataPtr: UnsafeMutablePointer<UInt8>,
-        length: Int,
-        formatDesc: CMVideoFormatDescription,
-        decodeUnit: PDECODE_UNIT!
-    ) -> CMSampleBuffer? {
-        // Create an empty container block for rewriting AnnexB to length-delimited if needed
-        var frameBlockBuffer: CMBlockBuffer?
-
-        // If H.264/HEVC, rewrite from AnnexB to length-delimited
-        if (videoFormat & (VIDEO_FORMAT_MASK_H264 | VIDEO_FORMAT_MASK_H265)) != 0 {
-            // dataPtr is either tied to the resulting BB, or is copied and freed immediately.
-            // dataPtr is also freed even if the result is nil.
-            let nals = UnsafeMutableBufferPointer<UInt8>(start: UnsafeMutablePointer(mutating: dataPtr), count: length)
-            frameBlockBuffer = annexBBufferToCMSampleBuffer(buffer: nals, videoFormat: formatDesc)
-        } else {
-            // AV1 or other codecs that don't need rewriting
-            let statusDataBlock = CMBlockBufferCreateWithMemoryBlock(
-                allocator: nil,
-                memoryBlock: dataPtr,
-                blockLength: length,
-                blockAllocator: kCFAllocatorDefault,
-                customBlockSource: nil,
-                offsetToData: 0,
-                dataLength: length,
-                flags: 0,
-                blockBufferOut: &frameBlockBuffer
-            )
-            if statusDataBlock != kCMBlockBufferNoErr {
-                print("CMBlockBufferCreateWithMemoryBlock failed: \(statusDataBlock)")
-                // The block buffer did not take ownership of the frame.
-                free(dataPtr)
-                return nil
-            }
-            // Now the CMBlockBuffer controls freeing `dataPtr`
-        }
-
-        // Build the sample buffer
-        var sampleBuffer: CMSampleBuffer?
-        // The decode unit carries the presentation time in microseconds.
-        var sampleTiming = CMSampleTimingInfo(
-            duration: CMTime.invalid,
-            presentationTimeStamp: CMTimeMake(
-                value: Int64(decodeUnit.pointee.presentationTimeUs),
-                timescale: 1_000_000
-            ),
-            decodeTimeStamp: CMTime.invalid
-        )
-        let statusSample = CMSampleBufferCreateReady(
-            allocator: kCFAllocatorDefault,
-            dataBuffer: frameBlockBuffer,
-            formatDescription: formatDesc,
-            sampleCount: 1,
-            sampleTimingEntryCount: 1,
-            sampleTimingArray: &sampleTiming,
-            sampleSizeEntryCount: 0,
-            sampleSizeArray: nil,
-            sampleBufferOut: &sampleBuffer
-        )
-        if statusSample != noErr {
-            print("CMSampleBufferCreate failed: \(statusSample)")
-            return nil
-        }
-
-        return sampleBuffer
-    }
-
-    // Based on https://webrtc.googlesource.com/src/+/refs/heads/main/common_video/h264/h264_common.cc
-    private func findNaluIndices(bufferBounded: UnsafeMutableBufferPointer<UInt8>) -> ([NaluIndex], Bool) {
-        var elgibleForModifyInPlace = true
-        guard bufferBounded.count >= /* kNaluShortStartSequenceSize */ 3 else {
-            return ([], false)
-        }
-
-        var sequences = [NaluIndex]()
-
-        let end = bufferBounded.count - /* kNaluShortStartSequenceSize */ 3
-        var i = 0
-        let buffer = Data(bytesNoCopy: bufferBounded.baseAddress!, count: bufferBounded.count, deallocator: .none) // ?? why is this faster
-        while i < end {
-            if buffer[i + 2] > 1 {
-                i += 3
-            } else if buffer[i + 2] == 1 {
-                if buffer[i + 1] == 0 && buffer[i] == 0 {
-                    var index = NaluIndex(startOffset: i, payloadStartOffset: i + 3, payloadSize: 0, threeByteHeader: true)
-                    if index.startOffset > 0 && buffer[index.startOffset - 1] == 0 {
-                        index.startOffset -= 1
-                        index.threeByteHeader = false
-                    } else {
-                        elgibleForModifyInPlace = false
-                    }
-
-                    if !sequences.isEmpty {
-                        sequences[sequences.count - 1].payloadSize = index.startOffset - sequences.last!.payloadStartOffset
-                    }
-
-                    sequences.append(index)
-                }
-
-                i += 3
-            } else {
-                i += 1
-            }
-        }
-
-        if !sequences.isEmpty {
-            sequences[sequences.count - 1].payloadSize = bufferBounded.count - sequences.last!.payloadStartOffset
-        }
-
-        return (sequences, elgibleForModifyInPlace)
-    }
-
-    private struct NaluIndex {
-        var startOffset: Int
-        var payloadStartOffset: Int
-        var payloadSize: Int
-        var threeByteHeader: Bool
-    }
-
-    // Based on https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/components/video_codec/nalu_rewriter.cc
-    private func annexBBufferToCMSampleBuffer(buffer: UnsafeMutableBufferPointer<UInt8>, videoFormat: CMFormatDescription) -> CMBlockBuffer? {
-        let (naluIndices, elgibleForModifyInPlace) = findNaluIndices(bufferBounded: buffer)
-
-        if elgibleForModifyInPlace {
-            return annexBBufferToCMSampleBufferModifyInPlace(buffer: buffer, videoFormat: videoFormat, naluIndices: naluIndices)
-        } else {
-            return annexBBufferToCMSampleBufferWithCopy(buffer: buffer, videoFormat: videoFormat, naluIndices: naluIndices)
-        }
-    }
-
-    private func annexBBufferToCMSampleBufferWithCopy(buffer: UnsafeMutableBufferPointer<UInt8>, videoFormat _: CMFormatDescription, naluIndices: [NaluIndex]) -> CMBlockBuffer? {
-        var err: OSStatus = 0
-        defer { buffer.deallocate() }
-
-        // replacing the 3/4 nalu headers with a 4 byte length, so add an extra byte on top of the original length for each 3-byte nalu header
-        let blockBufferLength = buffer.count + naluIndices.filter(\.threeByteHeader).count
-        
-        // Safe allocation with graceful frame dropping on OOM
-        guard let blockBuffer = try? CMBlockBuffer(length: blockBufferLength, flags: .assureMemoryNow) else {
-            print("⚠️ Failed to allocate CMBlockBuffer (\(blockBufferLength) bytes) - dropping frame due to memory pressure")
-            return nil
-        }
-
-        var contiguousBuffer: CMBlockBuffer!
-        if !CMBlockBufferIsRangeContiguous(blockBuffer, atOffset: 0, length: 0) {
-            err = CMBlockBufferCreateContiguous(allocator: nil, sourceBuffer: blockBuffer, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 0, flags: 0, blockBufferOut: &contiguousBuffer)
-            if err != 0 {
-                print("CMBlockBufferCreateContiguous error")
-                return nil
-            }
-        } else {
-            contiguousBuffer = blockBuffer
-        }
-
-        var blockBufferSize = 0
-        var dataPtr: UnsafeMutablePointer<Int8>!
-        err = CMBlockBufferGetDataPointer(contiguousBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &blockBufferSize, dataPointerOut: &dataPtr)
-        if err != 0 {
-            print("CMBlockBufferGetDataPointer error")
-            return nil
-        }
-
-        let pointer = UnsafeMutablePointer<UInt8>(OpaquePointer(dataPtr))!
-        var offset = 0
-
-        buffer.withUnsafeBytes { unsafeBytes in
-            let bytes = unsafeBytes.bindMemory(to: UInt8.self).baseAddress!
-
-            for index in naluIndices {
-                pointer.advanced(by: offset).pointee = UInt8((index.payloadSize >> 24) & 0xFF)
-                pointer.advanced(by: offset + 1).pointee = UInt8((index.payloadSize >> 16) & 0xFF)
-                pointer.advanced(by: offset + 2).pointee = UInt8((index.payloadSize >> 8) & 0xFF)
-                pointer.advanced(by: offset + 3).pointee = UInt8((index.payloadSize) & 0xFF)
-                offset += 4
-
-                pointer.advanced(by: offset).update(from: bytes.advanced(by: index.payloadStartOffset), count: index.payloadSize)
-                offset += index.payloadSize
-            }
-        }
-
-        return contiguousBuffer
-    }
-
-    private func annexBBufferToCMSampleBufferModifyInPlace(buffer: UnsafeMutableBufferPointer<UInt8>, videoFormat _: CMFormatDescription, naluIndices: [NaluIndex]) -> CMBlockBuffer? {
-        var offset = 0
-
-        let umrbp = UnsafeMutableRawBufferPointer(start: buffer.baseAddress, count: buffer.count)
-        
-        // Safe allocation with graceful frame dropping on OOM
-        guard let bb = try? CMBlockBuffer(buffer: umrbp, deallocator: { _, _ in buffer.deallocate() }, flags: .assureMemoryNow) else {
-            print("⚠️ Failed to create CMBlockBuffer from buffer (\(buffer.count) bytes) - dropping frame due to memory pressure")
-            buffer.deallocate()
-            return nil
-        }
-
-        let pointer = UnsafeMutablePointer<UInt8>(OpaquePointer(buffer.baseAddress!))!
-        for index in naluIndices {
-            pointer.advanced(by: offset + 0).pointee = UInt8((index.payloadSize >> 24) & 0xFF)
-            pointer.advanced(by: offset + 1).pointee = UInt8((index.payloadSize >> 16) & 0xFF)
-            pointer.advanced(by: offset + 2).pointee = UInt8((index.payloadSize >> 8) & 0xFF)
-            pointer.advanced(by: offset + 3).pointee = UInt8((index.payloadSize) & 0xFF)
-            offset += 4
-
-            offset += index.payloadSize
-        }
-
-        return bb
     }
 
     // MARK: - HDR Mode

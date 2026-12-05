@@ -22,11 +22,14 @@ struct SettingsView: View {
 
     var showsDoneButton = true
     var onCalibrateHDRWhite: (() -> Void)? = nil
-    var onShowEDRProbe: (() -> Void)? = nil
 
     private static let frameRatePresets = [24, 30, 60, 90, 100, 120]
     private static let bitratePresets = [5, 10, 30, 50, 75, 100, 120, 150, 200, 300, 400, 500, 600]
     private static let aspectRatios = ["16:9", "16:10", "4:3", "21:9", "43:18", "12:5", "32:9"]
+
+    private var screenCurvatureDescription: String {
+        StreamSettingsStore.screenCurvatureDescription(for: settings.screenCurvature)
+    }
 
     private var widthBinding: Binding<Int> {
         Binding(
@@ -312,22 +315,48 @@ struct SettingsView: View {
                     Text("To use HDR, turn it on on the host. The client follows the host automatically.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("HDR is still under development; the picture may be unstable. Use with care.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    // Everything below only affects HDR rendering, so it
-                    // appears with the HDR switch instead of sitting in the
-                    // list year-round. Order runs from the trim most likely
-                    // to need adjusting down to the debug-only entries.
                     if settings.hdrEnabled {
                         hdrSliderRow(
                             "HDR Content Brightness",
                             value: $settings.hdrHighlightHeadroom,
-                            range: 1.1...8.0,
+                            range: 1.1...4.0,
                             step: 0.1,
                             valueText: String(format: "%.1f×", settings.hdrHighlightHeadroom),
                             reset: { settings.hdrHighlightHeadroom = StreamSettingsStore.HDRDefault.highlightHeadroom }
                         )
+                        Text("HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        hdrSliderRow(
+                            "SDR White Point",
+                            value: $settings.hdrSdrWhiteNits,
+                            range: 80...480,
+                            step: 0.1,
+                            valueText: String(format: "%.1f nit", settings.hdrSdrWhiteNits),
+                            reset: { settings.hdrSdrWhiteNits = StreamSettingsStore.HDRDefault.sdrWhiteNits }
+                        )
+                        Text("Match the host's SDR content brightness (203 nit standard, Windows SDR brightness = 31).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        if let onCalibrateHDRWhite {
+                            Button("Calibrate White Point from SDR White Screen") {
+                                isCalibrating = true
+                                onCalibrateHDRWhite()
+                            }
+                            if isCalibrating {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Waiting for a PQ white frame…")
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                            Text("During an HDR stream, show a full-screen SDR white image on the host, then calibrate. The measured value replaces the slider value.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
 
                         hdrSliderRow(
                             "SDR Content Brightness",
@@ -347,58 +376,6 @@ struct SettingsView: View {
                             reset: { settings.hdrSaturation = StreamSettingsStore.HDRDefault.saturation }
                         )
                         Text("Lower slightly if HDR colors look too vivid.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        hdrSliderRow(
-                            "SDR White Point",
-                            value: $settings.hdrSdrWhiteNits,
-                            range: 80...500,
-                            step: 0.1,
-                            valueText: String(format: "%.1f nit", settings.hdrSdrWhiteNits),
-                            reset: { settings.hdrSdrWhiteNits = StreamSettingsStore.HDRDefault.sdrWhiteNits }
-                        )
-                        Text("Match the host's SDR content brightness; raise if the HDR desktop looks brighter than SDR, lower if darker.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        if let onCalibrateHDRWhite {
-                            Button("Calibrate White Point from SDR White Screen (Experimental)") {
-                                isCalibrating = true
-                                onCalibrateHDRWhite()
-                            }
-                            if isCalibrating {
-                                HStack(spacing: 6) {
-                                    ProgressView().controlSize(.small)
-                                    Text("Waiting for a PQ white frame…")
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            }
-                            Text("During an HDR stream, show a full-screen SDR white image on the host, then calibrate. The measured value replaces the slider value.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Toggle("HDR on CAMetalLayer (Experimental)", isOn: $settings.flatHDRMode)
-                        Text("HDR 2D only: renders through a CAMetalLayer to validate true EDR. Curvature, SBS 3D and the local cursor are disabled.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        if let onShowEDRProbe {
-                            Button("EDR Probe (Debug)") { onShowEDRProbe() }
-                            Text("Isolates the EDR layer and hosting from the video pipeline.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Picker("Display P3 / BT.709 Gamut (Experimental)", selection: $settings.hdrColorTarget) {
-                            ForEach(HDRColorTarget.allCases) { target in
-                                Text(target.title).tag(target)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        Text("BT.709 is the default output gamut; Display P3 is an alternative wide-gamut target.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -446,9 +423,14 @@ struct SettingsView: View {
 
                     LabeledContent(
                         "Screen Curvature",
-                        value: String(format: "%.0f%%", settings.screenCurvature)
+                        value: screenCurvatureDescription
                     )
                     Slider(value: $settings.screenCurvature, in: 0...100, step: 1)
+
+                    Toggle("Dim Surroundings", isOn: $settings.dimSurroundings)
+                    Text("Darkens the room around the stream window to improve HDR contrast.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Label("Window", systemImage: "rectangle.roundedtop")
                 }
@@ -493,6 +475,13 @@ struct SettingsView: View {
                     Slider(value: $settings.mousePointerSpeed, in: 0.25...3.0, step: 0.05)
                     Toggle("Swap A/B and X/Y", isOn: $settings.swapABXY)
                     Toggle("Multiple Controllers", isOn: $settings.multiController)
+                }
+
+                Section("Experimental") {
+                    Toggle("Cinema Mode (HLS)", isOn: $settings.hlsCinemaMode)
+                    Text("Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Diagnostics") {

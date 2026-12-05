@@ -71,6 +71,7 @@ def Xform "Root"
         def Shader "UnlitPreviewSurface"
         {
             uniform token info:id = "ND_realitykit_unlit_surfaceshader"
+            bool inputs:applyPostProcessToneMap = 0
             color3f inputs:color.connect = </Root/SBSMaterial/GeometrySwitchCameraIndex.outputs:out>
             bool inputs:hasPremultipliedAlpha
             float inputs:opacity

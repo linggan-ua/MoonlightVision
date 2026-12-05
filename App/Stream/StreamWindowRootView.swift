@@ -8,9 +8,17 @@
 import SwiftUI
 import UIKit
 
+/// Holds synchronous modal-presentation state so `.onDisappear` can ignore
+/// the transient UIKit disappear triggered by presenting a `.fullScreen` modal.
+@MainActor
+private final class StreamModalPresentationState {
+    var isPresented = false
+}
+
 /// Root of the dedicated stream window. If the window is restored without a
 /// live session, it closes itself instead of leaving an empty window behind.
 struct StreamWindowRootView: View {
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.scenePhase) private var scenePhase
     @Bindable private var settings = StreamSettingsStore.shared
@@ -19,6 +27,7 @@ struct StreamWindowRootView: View {
     @State private var windowScene: UIWindowScene?
     @State private var appliedInitialSize = false
     @State private var lastWindowSize: CGSize?
+    @State private var modalState = StreamModalPresentationState()
 
     private var streamAspect: Double {
         if let session = presentation.session {
@@ -30,18 +39,71 @@ struct StreamWindowRootView: View {
     var body: some View {
         Group {
             if let model = presentation.session {
-                if appliedInitialSize {
-                    GeometryReader { proxy in
-                        StreamWindowView(model: model) {
-                            presentation.close()
-                            dismissWindow(id: "stream")
+                if model.isHLSCinemaMode {
+                    HLSCinemaStreamView(
+                        model: model,
+                        onExit: {
+                            exitStream(for: model)
+                        },
+                        onOpenSettings: {
+                            openWindow(id: "stream-settings-window")
                         }
-                        .id(ObjectIdentifier(model))
-                        .onAppear { lastWindowSize = proxy.size }
-                        .onChange(of: proxy.size) { _, size in
-                            lastWindowSize = size
+                    )
+                    .id(ObjectIdentifier(model))
+                } else if appliedInitialSize {
+                    CurvedModalPresentationHost(
+                        waitForContentReady: false,
+                        onPresentationChange: { isPresented in
+                            modalState.isPresented = isPresented
+                        },
+                        onDismantle: {
+                            cleanupSession(for: model)
+                        },
+                        topOrnament: {
+                            StreamTopOrnamentView(model: model)
+                        },
+                        bottomOrnament: {
+                            StreamBottomOrnamentView(
+                                model: model,
+                                onExit: {
+                                    exitStream(for: model)
+                                },
+                                onOpenSettings: {
+                                    openWindow(id: "stream-settings-window")
+                                },
+                                onOpen3DSettings: {
+                                    openWindow(id: "stream-3d-settings")
+                                },
+                                onSetKeyboardVisible: { visible in
+                                    if visible {
+                                        openWindow(id: "stream-keyboard")
+                                    } else {
+                                        dismissWindow(id: "stream-keyboard")
+                                    }
+                                }
+                            )
+                        }
+                    ) { _ in
+                        GeometryReader { proxy in
+                            StreamWindowView(
+                                model: model,
+                                onExit: {
+                                    exitStream(for: model)
+                                },
+                                onOpen3DSettings: {
+                                    openWindow(id: "stream-3d-settings")
+                                },
+                                onDismissSettings: {
+                                    dismissWindow(id: "stream-settings-window")
+                                }
+                            )
+                            .onAppear { lastWindowSize = proxy.size }
+                            .onChange(of: proxy.size) { _, size in
+                                lastWindowSize = size
+                            }
                         }
                     }
+                    .id(ObjectIdentifier(model))
                 } else {
                     Color.black.ignoresSafeArea()
                 }
@@ -54,14 +116,19 @@ struct StreamWindowRootView: View {
             }
         }
         .background(WindowSceneReader { scene in
-            windowScene = scene
-            applyInitialWindowSizeIfNeeded()
+            if let scene {
+                windowScene = scene
+                applyInitialWindowSizeIfNeeded()
+                syncBackgroundState(for: scene)
+            }
         })
         .onAppear {
             applyInitialWindowSizeIfNeeded()
+            syncBackgroundState(for: windowScene)
         }
         .onChange(of: presentation.session == nil) { _, _ in
             applyInitialWindowSizeIfNeeded()
+            syncBackgroundState(for: windowScene)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
@@ -81,11 +148,53 @@ struct StreamWindowRootView: View {
             windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
         }
         .onDisappear {
-            rememberWindowSize()
-            StreamKeyboardWindowState.shared.wantsKeyboard = false
-            dismissWindow(id: "stream-keyboard")
-            presentation.close()
+            guard !modalState.isPresented else { return }
+            cleanupSession()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { notification in
+            guard let scene = notification.object as? UIWindowScene,
+                  scene === windowScene else { return }
+            rememberWindowSize()
+            presentation.session?.setBackgrounded(true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) { notification in
+            guard let scene = notification.object as? UIWindowScene,
+                  scene === windowScene else { return }
+            presentation.session?.setBackgrounded(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { notification in
+            guard let scene = notification.object as? UIWindowScene,
+                  scene === windowScene else { return }
+            presentation.session?.setBackgrounded(false)
+            presentation.session?.scheduleReconnectAfterBackgroundIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)) { notification in
+            guard let disconnected = notification.object as? UIWindowScene,
+                  disconnected === windowScene else { return }
+            cleanupSession()
+        }
+    }
+
+    private func syncBackgroundState(for scene: UIWindowScene?) {
+        guard let scene else { return }
+        presentation.session?.setBackgrounded(
+            StreamSessionModel.isBackgrounded(for: scene.activationState)
+        )
+    }
+
+    private func cleanupSession(for model: StreamSessionModel? = nil) {
+        if let model, presentation.session !== model {
+            return
+        }
+        rememberWindowSize()
+        StreamKeyboardWindowState.shared.wantsKeyboard = false
+        dismissWindow(id: "stream-keyboard")
+        presentation.close()
+    }
+
+    private func exitStream(for model: StreamSessionModel) {
+        cleanupSession(for: model)
+        dismissWindow(id: "stream")
     }
 
     /// Apply the remembered size as soon as the scene exists and before the
@@ -109,13 +218,12 @@ struct StreamWindowRootView: View {
 }
 
 /// The stream's settings panel, in its own auxiliary window. It shares the
-/// active stream session so the HDR calibration and probe buttons still work.
+/// active stream session so the HDR calibration button still works.
 /// Nothing here can reconnect the stream, so it watches the restart-only
 /// settings against a baseline and asks the stream window to offer the restart
 /// — as soon as one changes, and again on close if none was offered yet.
 struct StreamSettingsWindowView: View {
     @Environment(\.dismissWindow) private var dismissWindow
-    @Environment(\.openWindow) private var openWindow
     @Bindable private var presentation = StreamPresentation.shared
     @State private var restartBaseline: StreamRestartSettings?
     /// One offer per panel session: the stream window owns the prompt, and
@@ -131,8 +239,7 @@ struct StreamSettingsWindowView: View {
             if let model = presentation.session {
                 SettingsView(
                     showsDoneButton: false,
-                    onCalibrateHDRWhite: { model.calibrateHDRWhite() },
-                    onShowEDRProbe: { openWindow(id: "edr-probe") }
+                    onCalibrateHDRWhite: { model.calibrateHDRWhite() }
                 )
             } else {
                 SettingsView(showsDoneButton: false)

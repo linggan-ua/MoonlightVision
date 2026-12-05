@@ -78,8 +78,8 @@
 "Isolates the EDR layer and hosting from the video pipeline." = "Isolates the EDR layer and hosting from the video pipeline.";
 "HDR 2D only: renders through a CAMetalLayer to validate true EDR. Curvature, SBS 3D and the local cursor are disabled." = "HDR 2D only: renders through a CAMetalLayer to validate true EDR. Curvature, SBS 3D and the local cursor are disabled.";
 "Lower slightly if HDR colors look too vivid." = "Lower slightly if HDR colors look too vivid.";
-"Match the host's SDR content brightness; raise if the HDR desktop looks brighter than SDR, lower if darker." = "Match the host's SDR content brightness; raise if the HDR desktop looks brighter than SDR, lower if darker.";
-"Calibrate White Point from SDR White Screen (Experimental)" = "Calibrate White Point from SDR White Screen (Experimental)";
+"Match the host's SDR content brightness (203 nit standard, Windows SDR brightness = 31)." = "Match the host's SDR content brightness (203 nit standard, Windows SDR brightness = 31).";
+"Calibrate White Point from SDR White Screen" = "Calibrate White Point from SDR White Screen";
 "During an HDR stream, show a full-screen SDR white image on the host, then calibrate. The measured value replaces the slider value." = "During an HDR stream, show a full-screen SDR white image on the host, then calibrate. The measured value replaces the slider value.";
 "Waiting for a PQ white frame…" = "Waiting for a PQ white frame…";
 "Display P3 matches RealityKit's working space; BT.709 is the default presentation gamut." = "Display P3 matches RealityKit's working space; BT.709 is the default presentation gamut.";
@@ -262,3 +262,14 @@
 "Window" = "Window";
 "Window Corner Radius" = "Window Corner Radius";
 "Screen Curvature" = "Screen Curvature";
+"Dim Surroundings" = "Dim Surroundings";
+"Dim the surrounding passthrough environment to boost HDR contrast." = "Dim the surrounding passthrough environment to boost HDR contrast.";
+"Darkens the room around the stream window to improve HDR contrast." = "Darkens the room around the stream window to improve HDR contrast.";
+"HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose)." = "HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose).";
+"Flat" = "Flat";
+"Adjust screen curvature and window corner radius." = "Adjust screen curvature and window corner radius.";
+"Adjust HDR brightness, white point, and saturation." = "Adjust HDR brightness, white point, and saturation.";
+"Experimental" = "Experimental";
+"Cinema Mode (HLS)" = "Cinema Mode (HLS)";
+"Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled.";
+"Buffering HLS stream…" = "Buffering HLS stream…";

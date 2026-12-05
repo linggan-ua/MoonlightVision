@@ -37,7 +37,7 @@ struct ShaderHDRParams {
     uint    primariesType;  // 0 = BT.709/P3, 1 = BT.2020, 2 = SMPTE-C  (gamut map selector)
     uint    extendedScene;  // 1 = HDR + non-PQ: extended desktop path in processFrame
     uint    reserved0;
-    float   edrHeadroom;    // Tone map ceiling (fixed 2.0 on visionOS)
+    float   edrHeadroom;    // HDR headroom setting 1.1...4.0 (default 2.0)
     float   pad;
     float2  alignPad;       // Pad to 32 bytes before optional HDR metadata
     // Sunshine ST 2086 sidecar (LiGetHdrMetadata): maxCLL / maxFALL in nits; 0 = ignore (legacy tone map).
@@ -61,7 +61,6 @@ struct FullHDRParams {
     uint  hdrGradeFlags;// bit0 = Reference HDR: PQ + gamut + tone map only (no client grade / trims)
     float sdrBrightness;// HDR-mode SDR white level; 1.0 = neutral, lower dims SDR below the reference white
     float sdrWhiteNits; // Host SDR white point in nits; PQ is normalised by this
-    uint  outputGamut;  // 0 = Display P3, 1 = BT.709 (A/B target)
 };
 
 struct CopyVertexOut {
@@ -172,16 +171,18 @@ constant float3x3 BT709_TO_BT2020 = float3x3(
 constant float3x3 SMPTEC_TO_BT709 = float3x3(
     float3( 1.0654, -0.0196,  0.0016),
     float3(-0.0554,  1.0364, -0.0044),
-    float3(-0.0010, -0.0167,  1.0028)
+    float3(-0.0100, -0.0167,  1.0028)
 );
 
 // MARK: - SDR Transfer Function
-// Windows PCs and PC games are mastered for gamma 2.2 / BT.1886.
-// Using 2.2 here matches how content actually looks on the source monitor,
-// giving correct mid-tone punch vs the source PC display.
-// (Apple's own 1.961 is only correct for Rec.709 content in QuickTime/Safari.)
-inline float3 sdrToLinear(float3 c) {
-    return pow(clamp(c, 0.0, 1.0), float3(2.2));
+// Exact piecewise sRGB EOTF (mirrors SDL_shaders_metal.metal sRGBtoLinear).
+inline float srgbChannelToLinear(float v) {
+    v = clamp(v, 0.0, 1.0);
+    return (v <= 0.04045) ? (v / 12.92) : pow((v + 0.055) / 1.055, 2.4);
+}
+
+inline float3 srgbToLinear(float3 c) {
+    return float3(srgbChannelToLinear(c.r), srgbChannelToLinear(c.g), srgbChannelToLinear(c.b));
 }
 
 // MARK: - YUV Decode
@@ -286,14 +287,66 @@ inline float hdrUchimuraShoulderP(float baseP, float maxContentNits, float maxFr
     return P;
 }
 
-// Headroom-linear HDR mapping: keep everything at or below the display peak
-// untouched, and scale only the above-peak part down with a hue-preserving
-// factor. A shoulder that starts compressing below the headroom would clip
-// saturated highlights far earlier.
-inline float3 hdrToneMapToHeadroom(float3 color, float peak, float3 lumaWeights) {
-    float luma = max(dot(color, lumaWeights), 1e-6);
-    if (luma <= peak) { return color; }
-    return color * (peak / luma);
+// Highlight-shoulder tone mapping in BT.2020 linear space:
+// Keeps diffuse midtones and SDR white (<= knee) strictly 1:1 with zero dimming,
+// passes content through unchanged when known MaxCLL fits within outputHeadroom,
+// and smoothly rolls off highlights above the knee to fit ceiling.
+inline float3 toneMapHighlightShoulder(float3 v, float contentMaxNits, float whiteNits, float outputHeadroom) {
+    float ceiling = clamp(outputHeadroom, 1.05, 16.0);
+    float knee = max(1.0, ceiling * 0.75);
+    float head = max(ceiling - knee, 0.05);
+    float vmax = max(v.r, max(v.g, v.b));
+    if (vmax <= knee) {
+        return v;
+    }
+
+    float mapped;
+    float x = vmax - knee;
+    if (contentMaxNits > 1.0) {
+        float contentHeadroom = max(contentMaxNits / max(whiteNits, 80.0), 1.0);
+        if (contentHeadroom <= ceiling) {
+            return v;
+        }
+        float c = max(contentHeadroom - knee, head + 1e-4);
+        float y = (x * (1.0 + (head / (c * c)) * x)) / (1.0 + x / head);
+        mapped = min(knee + y, ceiling);
+    } else {
+        float y = x / (1.0 + x / head);
+        mapped = min(knee + y, ceiling);
+    }
+    return v * (mapped / vmax);
+}
+
+// HDR headroom control (slider 1.1...4.0, default 2.0):
+// - 2.0: 1:1 native linear PQ passthrough up to Vision Pro's 16.0 EDR ceiling (zero highlight crush).
+// - < 2.0: smooth highlight-shoulder roll-off (ceiling 1.1...16.0), keeping SDR white <= 1.0 untouched.
+// - > 2.0: linear brightness boost (1.0x...2.0x) with no highlight cap (pushing high may overexpose).
+inline float3 applyHDRHeadroom(float3 v, float contentMaxNits, float whiteNits, float headroomSetting) {
+    float setting = clamp(headroomSetting, 1.1, 4.0);
+    if (abs(setting - 2.0) < 0.001) {
+        return v;
+    }
+    if (setting < 2.0) {
+        float t = clamp((setting - 1.1) / 0.9, 0.0, 1.0);
+        float ceiling = 1.1 * pow(16.0 / 1.1, t);
+        return toneMapHighlightShoulder(v, contentMaxNits, whiteNits, ceiling);
+    }
+    return v * (setting / 2.0);
+}
+
+// MaxRGB Extended Reinhard tone mapping in BT.2020 linear space (mirrors SDL3 TONEMAP_CHROME).
+inline float3 toneMapChrome(float3 v, float contentHeadroom, float outputHeadroom) {
+    if (outputHeadroom <= 0.0 || contentHeadroom <= outputHeadroom) {
+        return v;
+    }
+    float factor1 = outputHeadroom / (contentHeadroom * contentHeadroom);
+    float factor2 = 1.0 / outputHeadroom;
+    float vmax = max(v.r, max(v.g, v.b));
+    if (vmax > 0.0) {
+        float scale = (1.0 + factor1 * vmax) / (1.0 + factor2 * vmax);
+        v *= scale;
+    }
+    return v;
 }
 
 // Apply Uchimura per luma channel to preserve chromaticity (avoids hue twist).
@@ -356,6 +409,11 @@ inline float3 lumaPreservedGrading(float3 color, float saturation, float contras
 
 // HDR: per-pixel luma pivot for contrast to avoid crushing shadows and black-level drift.
 inline float3 lumaPreservedGradingHDR(float3 color, float saturation, float contrast, float warmth, float3 lumaWeights) {
+    if (abs(saturation - 1.0) < 0.001 &&
+        abs(contrast   - 1.0) < 0.001 &&
+        abs(warmth)           < 0.001) {
+        return color;
+    }
     float luma = dot(color, lumaWeights);
 
     // Saturation: mix toward luma-only
@@ -403,8 +461,9 @@ vertex CopyVertexOut copyVertexShader(ushort vid [[vertex_id]]) {
 }
 
 // MARK: - Shared Processing Core
-// All four fragment shaders funnel their decoded RGB into this function.
-// Keeps logic in one place so all renderers are always in sync.
+// All fragment shaders funnel their decoded RGB into this function.
+// Outputs Extended Linear sRGB (BT.709 primaries, preserving negative wide-gamut values)
+// for RealityKit's .rgba16Float drawable with applyPostProcessToneMap = false.
 inline float3 processFrame(
     float3 rgb_raw,
     float2 uv,
@@ -415,128 +474,105 @@ inline float3 processFrame(
     float3 finalColor;
     const uint kHDRGradeReference = 1u;
     bool referenceHdr = (full.hdrGradeFlags & kHDRGradeReference) != 0u;
-    // 2 = encode PQ/BT.2020 for the flat BGR10A2 HDR10 layer.
-    bool targetPQ = (full.outputGamut == 2u);
+    float whiteNits = max(full.sdrWhiteNits, 80.0);
 
     if (p.isPQ == 1u) {
         // --- PQ / HDR path ---
-        // 1. PQ decode → absolute nits
+        // 1. PQ decode -> absolute nits -> EDR units relative to host SDR white.
         float3 nits = pqToNits(clamp(rgb_raw, 0.0, 1.0));
+        float3 color2020 = nits / whiteNits;
 
-        // 2. Scale to EDR units relative to the host's SDR white point. With
-        // the correct white (default 203 nits, BT.2408), the host's desktop
-        // white lands at 1.0 and matches the window's SDR white.
-        float3 edr = nits / max(full.sdrWhiteNits, 80.0);
+        // Ensure working space is BT.2020 linear before tone mapping.
+        if (p.primariesType == 0u) {
+            color2020 = BT709_TO_BT2020 * color2020;
+        } else if (p.primariesType == 2u) {
+            color2020 = BT709_TO_BT2020 * (SMPTEC_TO_BT709 * color2020);
+        }
+        color2020 = max(color2020, float3(0.0));
 
-        // 2b. Dim SDR content inside an HDR signal without touching highlights
-        // above the reference white. Compress luminance and scale RGB by the
-        // same ratio so hue is preserved (per-channel curves caused false
-        // colours and blocks at low SDR brightness values).
-        if (full.sdrBrightness < 0.999) {
-            float3 lumaWeights = (p.primariesType == 1u) ? kRec2020Luma : kRec709Luma;
-            float luma = max(dot(edr, lumaWeights), 1e-6);
+        // 2. Optional SDR-content brightness trim inside HDR streams (fades out across 1.0...1.6 EDR).
+        if (abs(full.sdrBrightness - 1.0) > 0.001) {
+            float luma = max(dot(color2020, kRec2020Luma), 1e-6);
             float blend = smoothstep(1.0, 1.6, luma);
             float mapped = mix(luma * full.sdrBrightness, luma, blend);
-            edr *= (mapped / luma);
+            color2020 *= (mapped / luma);
         }
 
-        // 3. Gamut: BT.2020 → the selected output target (Display P3 or BT.709).
-        //    BT.709 is the presentation path's working gamut; P3 matches
-        //    RealityKit's wider working space if the window is color-managed.
-        bool use2020 = (p.primariesType == 1u);
-        bool targetP3 = (full.outputGamut == 0u);
-        float3 colorOut;
-        if (targetPQ) {
-            colorOut = use2020 ? edr : (BT709_TO_BT2020 * edr);
-        } else if (targetP3) {
-            colorOut = use2020 ? (BT2020_TO_DISPLAYP3 * edr) : (BT709_TO_DISPLAYP3 * edr);
-        } else {
-            colorOut = use2020 ? (BT2020_TO_BT709 * edr) : edr;
-        }
-        colorOut = max(colorOut, float3(0.0));
-        float3 targetLuma = targetPQ
-            ? kRec2020Luma
-            : (targetP3 ? kDisplayP3Luma : kRec709Luma);
-
-        if (referenceHdr) {
-            // Reference: PQ + gamut + dedicated tone map (no panel sliders). TM tuned slightly
-            // punchier than the Enhanced default map + mild chroma recovery (see uchimuraToneMapReference).
-            finalColor = uchimuraToneMapReference(colorOut, p.edrHeadroom, p.maxContentNits, p.maxFrameAvgNits, full.sdrWhiteNits);
-        } else {
-            // 4. User grading (luma-preserved, no hard clamp — preserves HDR headroom)
+        // 3. Optional client grading & level trims in BT.2020 linear space.
+        if (!referenceHdr) {
             float effectiveSat = enh.saturation * full.saturation;
-            colorOut = lumaPreservedGradingHDR(colorOut, effectiveSat, enh.contrast * full.contrast, enh.warmth, targetLuma);
+            color2020 = lumaPreservedGradingHDR(color2020, effectiveSat, enh.contrast * full.contrast, enh.warmth, kRec2020Luma);
 
-            // 5. User level trims (HDR path — applied in linear light before tone mapping)
-            colorOut *= max(full.boost, 0.0);
-            colorOut += max(full.brightness, 0.0);
-            colorOut *= max(full.pqExposure, 0.0);
-
-            // 6. Headroom-linear mapping (the presentation path applies no tone map).
-            colorOut = hdrToneMapToHeadroom(colorOut, clamp(p.edrHeadroom, 1.0, 8.0), targetLuma);
-
-            finalColor = colorOut;
+            color2020 *= max(full.boost, 0.0);
+            color2020 += max(full.brightness, 0.0);
+            color2020 *= max(full.pqExposure, 0.0);
         }
+
+        // 4. Headroom control in BT.2020 (2.0 = 1:1 native passthrough).
+        color2020 = applyHDRHeadroom(color2020, p.maxContentNits, whiteNits, p.edrHeadroom);
+
+        // 5. Convert BT.2020 linear -> Extended Linear sRGB (BT.709 primaries).
+        // Do NOT clamp negative values: Extended Linear sRGB uses negatives to encode wide gamut.
+        finalColor = BT2020_TO_BT709 * color2020;
+
+    } else if (p.extendedScene != 0u) {
+        // --- Non-PQ extended scene path ---
+        float3 pos = max(rgb_raw, float3(0.0));
+        float3 srgbLin = srgbToLinear(clamp(pos, 0.0, 1.0));
+        float3 lin = float3(
+            (pos.r > 1.0) ? pos.r : srgbLin.r,
+            (pos.g > 1.0) ? pos.g : srgbLin.g,
+            (pos.b > 1.0) ? pos.b : srgbLin.b
+        );
+        float3 color2020 = (p.primariesType == 1u)
+            ? lin
+            : (p.primariesType == 2u ? (BT709_TO_BT2020 * (SMPTEC_TO_BT709 * lin)) : (BT709_TO_BT2020 * lin));
+        color2020 = max(color2020, float3(0.0));
+
+        if (!referenceHdr) {
+            float effectiveSat = enh.saturation * full.saturation;
+            color2020 = lumaPreservedGradingHDR(color2020, effectiveSat, enh.contrast * full.contrast, enh.warmth, kRec2020Luma);
+
+            color2020 *= max(full.boost, 0.0);
+            color2020 += max(full.brightness, 0.0);
+            color2020 *= max(full.pqExposure, 0.0);
+        }
+
+        color2020 = applyHDRHeadroom(color2020, p.maxContentNits, whiteNits, p.edrHeadroom);
+
+        finalColor = BT2020_TO_BT709 * color2020;
 
     } else {
-        // --- Non-PQ path (HDR on: Windows Advanced Color desktop, scRGB-like, etc.) ---
-        float3 colorSDR;
-        if (p.extendedScene != 0u) {
-            // Do not clamp to SDR [0,1] first — that crushes Windows HDR desktop into a milky veil.
-            // Compress extended peaks with the same Uchimura family used for luma, then allow grading.
-            colorSDR = max(rgb_raw, float3(0.0));
-            float peak = max(max(colorSDR.r, colorSDR.g), colorSDR.b);
-            peak = max(peak, 1e-5);
-            float3 chromaDir = colorSDR / peak;
-            float P = hdrUchimuraShoulderP(clamp(p.edrHeadroom, 1.25, 8.0), p.maxContentNits, p.maxFrameAvgNits, full.sdrWhiteNits);
-            float mappedPeak = uchimura(peak, P, 1.0, 0.22, 0.42, 1.18, 0.0);
-            colorSDR = chromaDir * mappedPeak;
-            colorSDR = min(colorSDR, float3(1.0));
-        } else {
-            // True SDR: gamma-encoded RGB in [0,1] after decode.
-            colorSDR = clamp(rgb_raw, 0.0, 1.0) * full.sdrBrightness;
-        }
+        // --- True SDR path ---
+        float3 colorSDR = clamp(rgb_raw, 0.0, 1.0) * full.sdrBrightness;
 
-        if (referenceHdr) {
-            finalColor = colorSDR;
-        } else {
-            // User grading (gamma-space, matching baseline applyVisionProGrading behavior)
-            float radialSat = radialSaturationScale(uv);
-            float effectiveSat = enh.saturation * full.saturation * radialSat;
-            colorSDR = lumaPreservedGradingSDR(colorSDR, effectiveSat, enh.contrast * full.contrast, enh.warmth);
+        if (!referenceHdr) {
+            float effectiveSat = enh.saturation * full.saturation;
+            float effectiveCon = enh.contrast * full.contrast;
+            if (abs(effectiveSat - 1.0) >= 0.001 ||
+                abs(effectiveCon - 1.0) >= 0.001 ||
+                abs(enh.warmth) >= 0.001) {
+                colorSDR = lumaPreservedGradingSDR(colorSDR, effectiveSat, effectiveCon, enh.warmth);
+            }
 
-            // User level trims (include exposure so the panel matches PQ and SDR-in-unified paths)
             colorSDR *= max(full.boost, 0.0);
             colorSDR += max(full.brightness, 0.0);
             colorSDR *= max(full.pqExposure, 0.0);
-
-            finalColor = clamp(colorSDR, 0.0, 1.0);
+            colorSDR = clamp(colorSDR, 0.0, 1.0);
         }
-    }
 
-    // The HDR drawable is a linear rgba16Float texture. A true SDR stream
-    // carried through the HDR path arrives gamma-encoded; linearise it and map
-    // BT.709 primaries into the drawable's working space before it reaches the
-    // texture. For the flat PQ layer, convert to BT.2020 and encode PQ instead.
-    if (p.isPQ == 0u && p.extendedScene == 0u) {
-        float3 linearSDR = pow(clamp(finalColor, 0.0, 1.0), float3(2.2));
-        if (targetPQ) {
-            finalColor = (p.primariesType == 1u) ? linearSDR : (BT709_TO_BT2020 * linearSDR);
+        float3 linearSDR = srgbToLinear(colorSDR);
+        if (p.primariesType == 1u) {
+            finalColor = BT2020_TO_BT709 * linearSDR;
+        } else if (p.primariesType == 2u) {
+            finalColor = SMPTEC_TO_BT709 * linearSDR;
         } else {
-            finalColor = sdrPrimariesToDisplayP3(linearSDR, p);
+            finalColor = linearSDR;
         }
     }
-    if (targetPQ && p.extendedScene != 0u) {
-        finalColor = (p.primariesType == 1u)
-            ? max(finalColor, float3(0.0))
-            : (BT709_TO_BT2020 * max(finalColor, float3(0.0)));
-    }
-    if (targetPQ) {
-        finalColor = pqFromNits(max(finalColor, float3(0.0)) * max(full.sdrWhiteNits, 80.0));
-    }
 
-    // Safety ceiling — prevents any runaway value from blowing out the display.
-    return min(finalColor, float3(20.0));
+    // Safety ceiling on positive components only; preserve negative Extended Linear sRGB values.
+    return min(finalColor, float3(16.0));
 }
 
 // MARK: - HDR-only unified path (app HDR ON — never bound for SDR)

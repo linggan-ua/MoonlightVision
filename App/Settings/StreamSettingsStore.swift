@@ -107,26 +107,6 @@ enum AudioMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// Output gamut for HDR: BT.709 is the default presentation gamut;
-/// Display P3 is an alternative wide-gamut target.
-enum HDRColorTarget: String, CaseIterable, Identifiable {
-    case displayP3
-    case bt709
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .displayP3: return "Display P3"
-        case .bt709: return "BT.709"
-        }
-    }
-
-    var shaderValue: UInt32 {
-        self == .bt709 ? 1 : 0
-    }
-}
-
 @MainActor
 @Observable
 final class StreamSettingsStore {
@@ -146,30 +126,44 @@ final class StreamSettingsStore {
     private static let hdrSdrBrightnessKey = "mv.hdrSdrBrightness"
     private static let hdrHighlightHeadroomKey = "mv.hdrHighlightHeadroom"
     private static let hdrSdrWhiteNitsKey = "mv.hdrSdrWhiteNits"
-    private static let hdrWhiteMigrationKey = "mv.hdrWhiteDefaultMovedTo239_8"
-    private static let hdrHighlightMigrationKey = "mv.hdrHighlightDefaultMovedTo8"
-    private static let hdrColorTargetKey = "mv.hdrColorTarget"
+    private static let hdrWhiteDefault239_8MigrationKey = "mv.hdrWhiteResetTo239_8"
+    private static let hdrHeadroomKneeV2MigrationKey = "mv.hdrHeadroomKneeV2Migration"
+    private static let hdrHeadroomScaleV3MigrationKey = "mv.hdrHeadroomScaleV3Migration"
     private static let hdrSaturationKey = "mv.hdrSaturation"
-    private static let flatHDRModeKey = "mv.flatHDRMode"
+    private static let dimSurroundingsKey = "mv.dimSurroundings"
     private static let stereoSBSKey = "mv.stereoSBS"
     private static let packedSBSInputKey = "mv.packedSBSInput"
     private static let sbsOnlyKey = "mv.sbsOnly"
     private static let windowCornerRadiusKey = "mv.windowCornerRadius"
     private static let antiShimmerKey = "mv.antiShimmerMipmaps"
     private static let screenCurvatureKey = "mv.screenCurvature"
+    private static let hlsCinemaModeKey = "mv.hlsCinemaMode"
 
     private let dataManager = DataManager()
+    private var isLoading = false
     /// Defaults for the HDR trims. The settings sliders reset to these, so a
     /// single definition keeps the reset buttons and the load path in step.
     enum HDRDefault {
         /// SDR content inside an HDR stream, relative to reference white.
         static let sdrBrightness = 1.0
-        /// Tone-map peak for HDR highlights, in EDR units (1.0 = SDR white).
-        static let highlightHeadroom = 8.0
-        /// Host SDR white point in nits, the ITU-R BT.2408 graphics white.
+        /// HDR headroom setting (1.1...4.0; 2.0 = 1:1 native HDR highlights).
+        static let highlightHeadroom = 2.0
+        /// Host SDR white point in nits.
         static let sdrWhiteNits = 239.8
         /// Saturation calibration for the HDR presentation path.
         static let saturation = 1.0
+    }
+
+    enum WindowDefault {
+        static let cornerRadius = 1.2
+        static let screenCurvature = 0.0
+    }
+
+    static func screenCurvatureDescription(for percent: Double) -> String {
+        guard percent > 0 else { return String(localized: "Flat") }
+        let radiusMeters = StreamVideoPlaneMesh.curvatureRadius(for: Float(percent / 100.0))
+        let radiusMM = Int((radiusMeters * 1000).rounded())
+        return String(format: "%dR (%.0f%%)", radiusMM, percent)
     }
 
 
@@ -254,23 +248,16 @@ final class StreamSettingsStore {
             UserDefaults.standard.set(hdrSdrWhiteNits, forKey: Self.hdrSdrWhiteNitsKey)
         }
     }
-    /// HDR output gamut A/B: BT.709 is the default; P3 is an alternative.
-    var hdrColorTarget: HDRColorTarget = .bt709 {
-        didSet {
-            UserDefaults.standard.set(hdrColorTarget.rawValue, forKey: Self.hdrColorTargetKey)
-        }
-    }
     /// Fine saturation calibration for the HDR presentation path.
     var hdrSaturation: Double = HDRDefault.saturation {
         didSet {
             UserDefaults.standard.set(hdrSaturation, forKey: Self.hdrSaturationKey)
         }
     }
-    /// Flat HDR validation mode: render through a CAMetalLayer instead of
-    /// RealityKit's texture/material path.
-    var flatHDRMode: Bool = false {
+    /// Dim surrounding passthrough environment around the stream window to boost HDR contrast.
+    var dimSurroundings: Bool = false {
         didSet {
-            UserDefaults.standard.set(flatHDRMode, forKey: Self.flatHDRModeKey)
+            UserDefaults.standard.set(dimSurroundings, forKey: Self.dimSurroundingsKey)
         }
     }
     var showStats: Bool = true {
@@ -322,7 +309,7 @@ final class StreamSettingsStore {
     }
     /// Corner radius of the video plane, as a percentage of its width. 0 gives
     /// the picture square corners; 1.2 matches the window's rounded shape.
-    var windowCornerRadius: Double = 1.2 {
+    var windowCornerRadius: Double = WindowDefault.cornerRadius {
         didSet {
             UserDefaults.standard.set(windowCornerRadius, forKey: Self.windowCornerRadiusKey)
         }
@@ -335,9 +322,18 @@ final class StreamSettingsStore {
             UserDefaults.standard.set(antiShimmerMipmaps, forKey: Self.antiShimmerKey)
         }
     }
+    /// Experimental: packages incoming video/audio into a local HLS (fMP4) stream
+    /// played via `AVPlayerViewController` so the screen can dock into Apple's
+    /// system environments (Mount Hood / Theater). Adds buffering latency and
+    /// bypasses curvature, custom HDR trims, 3D, and on-screen pointer input.
+    var hlsCinemaMode: Bool = false {
+        didSet {
+            UserDefaults.standard.set(hlsCinemaMode, forKey: Self.hlsCinemaModeKey)
+        }
+    }
     /// Curvature of the video plane as a percentage of a 90° wrap. 0 keeps the
     /// picture flat; higher values bend it into a concave cylinder arc.
-    var screenCurvature: Double = 0 {
+    var screenCurvature: Double = WindowDefault.screenCurvature {
         didSet {
             UserDefaults.standard.set(screenCurvature, forKey: Self.screenCurvatureKey)
         }
@@ -367,17 +363,20 @@ final class StreamSettingsStore {
         // before the first save.
         dataManager.updateUniqueId("0123456789ABCDEF")
 
+        isLoading = true
         if !UserDefaults.standard.bool(forKey: Self.migratedKey) {
             if let legacy = Self.loadLegacy() {
                 apply(legacy)
             } else {
                 applyDefaults()
             }
+            isLoading = false
             UserDefaults.standard.set(true, forKey: Self.migratedKey)
             UserDefaults.standard.removeObject(forKey: Self.legacyStorageKey)
             save()
         } else {
             apply(official: dataManager.getSettings())
+            isLoading = false
         }
 
         if let raw = UserDefaults.standard.string(forKey: Self.mouseInputModeKey),
@@ -401,43 +400,35 @@ final class StreamSettingsStore {
         if UserDefaults.standard.object(forKey: Self.hdrHighlightHeadroomKey) != nil {
             hdrHighlightHeadroom = min(
                 max(UserDefaults.standard.double(forKey: Self.hdrHighlightHeadroomKey), 1.1),
-                8.0
+                4.0
             )
-            // The default moved from 2.0 to 8.0. A value still sitting on the
-            // old default was never touched, so move it once; the flag is
-            // written either way so a later explicit 2.0 is never rewritten.
-            if !UserDefaults.standard.bool(forKey: Self.hdrHighlightMigrationKey),
-               hdrHighlightHeadroom == 2.0 {
+            // Reset legacy saved values (such as 4.0/8.0 from the previous shoulder curve)
+            // cleanly to 2.0 when adopting the 1.1...4.0 scale.
+            if !UserDefaults.standard.bool(forKey: Self.hdrHeadroomScaleV3MigrationKey) {
                 hdrHighlightHeadroom = HDRDefault.highlightHeadroom
             }
         }
-        UserDefaults.standard.set(true, forKey: Self.hdrHighlightMigrationKey)
+        UserDefaults.standard.set(true, forKey: Self.hdrHeadroomKneeV2MigrationKey)
+        UserDefaults.standard.set(true, forKey: Self.hdrHeadroomScaleV3MigrationKey)
         if UserDefaults.standard.object(forKey: Self.hdrSdrWhiteNitsKey) != nil {
             hdrSdrWhiteNits = min(
                 max(UserDefaults.standard.double(forKey: Self.hdrSdrWhiteNitsKey), 80.0),
-                500.0
+                480.0
             )
-            // The default moved from 203.0 to 239.8. A value still sitting on
-            // the old default was never touched, so move it once; anything
-            // else is the user's own choice. The flag is written either way,
-            // so a later explicit 203 is never rewritten.
-            if !UserDefaults.standard.bool(forKey: Self.hdrWhiteMigrationKey),
-               hdrSdrWhiteNits == 203.0 {
+            // Reset untouched 203.0 from the BT.2408 default experiment back to 239.8 once.
+            if !UserDefaults.standard.bool(forKey: Self.hdrWhiteDefault239_8MigrationKey),
+               abs(hdrSdrWhiteNits - 203.0) < 0.05 {
                 hdrSdrWhiteNits = HDRDefault.sdrWhiteNits
             }
         }
-        UserDefaults.standard.set(true, forKey: Self.hdrWhiteMigrationKey)
-        if let raw = UserDefaults.standard.string(forKey: Self.hdrColorTargetKey),
-           let target = HDRColorTarget(rawValue: raw) {
-            hdrColorTarget = target
-        }
+        UserDefaults.standard.set(true, forKey: Self.hdrWhiteDefault239_8MigrationKey)
         if UserDefaults.standard.object(forKey: Self.hdrSaturationKey) != nil {
             hdrSaturation = min(
                 max(UserDefaults.standard.double(forKey: Self.hdrSaturationKey), 0.85),
                 1.15
             )
         }
-        flatHDRMode = UserDefaults.standard.bool(forKey: Self.flatHDRModeKey)
+        dimSurroundings = UserDefaults.standard.bool(forKey: Self.dimSurroundingsKey)
         stereoSBS = UserDefaults.standard.bool(forKey: Self.stereoSBSKey)
         packedSBSInput = UserDefaults.standard.bool(forKey: Self.packedSBSInputKey)
         sbsOnly = UserDefaults.standard.bool(forKey: Self.sbsOnlyKey)
@@ -446,14 +437,23 @@ final class StreamSettingsStore {
         }
         antiShimmerMipmaps = UserDefaults.standard.bool(forKey: Self.antiShimmerKey)
         screenCurvature = UserDefaults.standard.double(forKey: Self.screenCurvatureKey)
+        hlsCinemaMode = UserDefaults.standard.bool(forKey: Self.hlsCinemaModeKey)
     }
 
     func reset() {
+        isLoading = true
         applyDefaults()
+        isLoading = false
         save()
         stereoSBS = false
         packedSBSInput = false
         sbsOnly = false
+    }
+
+    internal func reloadOfficialSettings() {
+        isLoading = true
+        defer { isLoading = false }
+        apply(official: dataManager.getSettings())
     }
 
     // MARK: - Loading
@@ -480,9 +480,8 @@ final class StreamSettingsStore {
         hdrSdrBrightness = HDRDefault.sdrBrightness
         hdrHighlightHeadroom = HDRDefault.highlightHeadroom
         hdrSdrWhiteNits = HDRDefault.sdrWhiteNits
-        hdrColorTarget = .bt709
         hdrSaturation = HDRDefault.saturation
-        flatHDRMode = false
+        dimSurroundings = false
         showStats = true
         framePacing = true
         optimizeGameSettings = true
@@ -493,9 +492,10 @@ final class StreamSettingsStore {
         stereoSBS = false
         packedSBSInput = false
         sbsOnly = false
-        windowCornerRadius = 1.2
+        windowCornerRadius = WindowDefault.cornerRadius
         antiShimmerMipmaps = false
-        screenCurvature = 0
+        screenCurvature = WindowDefault.screenCurvature
+        hlsCinemaMode = false
     }
 
     private func apply(_ legacy: LegacyStored) {
@@ -547,6 +547,7 @@ final class StreamSettingsStore {
     // MARK: - Saving
 
     private func save() {
+        guard !isLoading else { return }
         dataManager.saveSettings(
             withBitrate: bitrateMbps * 1000,
             framerate: frameRate,

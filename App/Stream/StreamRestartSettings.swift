@@ -15,12 +15,12 @@ struct StreamRestartSettings: Equatable {
     var frameRate: Int
     var bitrateMbps: Int
     var codec: String
-    var flatHDRMode: Bool
     var framePacing: Bool
     var audioMode: String
     var optimizeGameSettings: Bool
     var playAudioOnPC: Bool
     var multiController: Bool
+    var hlsCinemaMode: Bool
 
     @MainActor
     init(_ settings: StreamSettingsStore = .shared) {
@@ -29,11 +29,11 @@ struct StreamRestartSettings: Equatable {
         frameRate = settings.frameRate
         bitrateMbps = settings.bitrateMbps
         codec = settings.codec.rawValue
-        flatHDRMode = settings.flatHDRMode
         framePacing = settings.framePacing
         audioMode = settings.audioMode.rawValue
         optimizeGameSettings = settings.optimizeGameSettings
         playAudioOnPC = settings.playAudioOnPC
         multiController = settings.multiController
+        hlsCinemaMode = settings.hlsCinemaMode
     }
 }

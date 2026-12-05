@@ -13,8 +13,7 @@ final class StreamHDRTrimState: @unchecked Sendable {
     private let lock = NSLock()
     private var sdrBrightness: Float = 1.0
     private var highlightHeadroom: Float = 2.0
-    private var sdrWhiteNits: Float = 203.0
-    private var outputGamut: UInt32 = 0
+    private var sdrWhiteNits: Float = 239.8
     private var saturation: Float = 1.0
 
     var sdrSnapshot: Float {
@@ -35,12 +34,6 @@ final class StreamHDRTrimState: @unchecked Sendable {
         return sdrWhiteNits
     }
 
-    var outputGamutSnapshot: UInt32 {
-        lock.lock()
-        defer { lock.unlock() }
-        return outputGamut
-    }
-
     var saturationSnapshot: Float {
         lock.lock()
         defer { lock.unlock() }
@@ -55,19 +48,13 @@ final class StreamHDRTrimState: @unchecked Sendable {
 
     func setHighlightHeadroom(_ value: Float) {
         lock.lock()
-        highlightHeadroom = min(max(value, 1.1), 8.0)
+        highlightHeadroom = min(max(value, 1.1), 4.0)
         lock.unlock()
     }
 
     func setSDRWhiteNits(_ value: Float) {
         lock.lock()
-        sdrWhiteNits = min(max(value, 80.0), 500.0)
-        lock.unlock()
-    }
-
-    func setOutputGamut(_ value: UInt32) {
-        lock.lock()
-        outputGamut = value == 1 ? 1 : 0
+        sdrWhiteNits = min(max(value, 80.0), 480.0)
         lock.unlock()
     }
 

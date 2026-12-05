@@ -78,8 +78,8 @@
 "Isolates the EDR layer and hosting from the video pipeline." = "把 EDR 图层与承载方式从视频管线中隔离出来测试。";
 "HDR 2D only: renders through a CAMetalLayer to validate true EDR. Curvature, SBS 3D and the local cursor are disabled." = "仅 HDR 2D：通过 CAMetalLayer 渲染以验证真正的 EDR；曲面、SBS 3D 和本地光标在此模式下不可用。";
 "Lower slightly if HDR colors look too vivid." = "如果 HDR 颜色看起来过于艳丽，可以稍微调低。";
-"Match the host's SDR content brightness; raise if the HDR desktop looks brighter than SDR, lower if darker." = "与主机的 SDR 内容亮度对齐；如果 HDR 桌面比 SDR 亮就调高，偏暗就调低。";
-"Calibrate White Point from SDR White Screen (Experimental)" = "从 SDR 全白屏校准白点（实验性）";
+"Match the host's SDR content brightness (203 nit standard, Windows SDR brightness = 31)." = "与主机的 SDR 内容亮度对齐（标准为 203 nit，对应 Windows“SDR 内容亮度”= 31）。";
+"Calibrate White Point from SDR White Screen" = "从 SDR 全白屏校准白点";
 "During an HDR stream, show a full-screen SDR white image on the host, then calibrate. The measured value replaces the slider value." = "在 HDR 串流中，先在主机上显示一张全屏纯白（SDR 白）图，再点校准；测量值会替换滑条值。";
 "Waiting for a PQ white frame…" = "正在等待 PQ 白帧…";
 "Display P3 matches RealityKit's working space; BT.709 is the default presentation gamut." = "Display P3 对应 RealityKit 的工作色域；BT.709 是默认的呈现色域。";
@@ -262,3 +262,14 @@
 "Window" = "窗口";
 "Window Corner Radius" = "窗口圆角";
 "Screen Curvature" = "屏幕曲率";
+"Dim Surroundings" = "环境压暗";
+"Dim the surrounding passthrough environment to boost HDR contrast." = "压暗串流窗口周围的透视环境以增强 HDR 对比度。";
+"Darkens the room around the stream window to improve HDR contrast." = "压暗串流窗口周围的空间环境，显著提升 HDR 对比度与高光观感。";
+"HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose)." = "HDR 动态余量滑条（1.1–4.0×，默认 2.0× 为 1:1 完整保留原生 HDR 高光）。调低可柔和强高光，调高可继续提升亮度（过高可能过曝）。";
+"Flat" = "平面";
+"Adjust screen curvature and window corner radius." = "调整屏幕曲率和窗口圆角。";
+"Adjust HDR brightness, white point, and saturation." = "调整 HDR 亮度、白点和饱和度。";
+"Experimental" = "实验性";
+"Cinema Mode (HLS)" = "观影模式（HLS）";
+"Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "通过本地 HLS 封装送入苹果原生播放器，支持停靠到胡德山湖面等系统内置观影环境。会带来约 1–2 秒缓冲延迟；曲面屏、HDR 精细调节、3D 与触控/鼠键捕获在此模式下不可用。";
+"Buffering HLS stream…" = "正在缓冲 HLS 画面…";

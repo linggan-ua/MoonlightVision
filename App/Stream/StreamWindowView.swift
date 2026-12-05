@@ -12,8 +12,6 @@ import UIKit
 /// The stream window: the picture fills a plain window, controls live in a
 /// visionOS ornament below it, and stats float in an ornament above it.
 struct StreamWindowView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.physicalMetrics) private var physicalMetrics
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @Bindable private var settings = StreamSettingsStore.shared
@@ -21,14 +19,20 @@ struct StreamWindowView: View {
 
     let model: StreamSessionModel
     private let onExit: () -> Void
+    private let onOpen3DSettings: (() -> Void)?
+    private let onDismissSettings: (() -> Void)?
 
-    @State private var keyboardHintVisible = false
-    @State private var keyboardHintTask: Task<Void, Never>?
     @State private var showRestartPrompt = false
-    @State private var showFullScreenHDR = false
-    init(model: StreamSessionModel, onExit: @escaping () -> Void) {
+    init(
+        model: StreamSessionModel,
+        onExit: @escaping () -> Void,
+        onOpen3DSettings: (() -> Void)? = nil,
+        onDismissSettings: (() -> Void)? = nil
+    ) {
         self.model = model
         self.onExit = onExit
+        self.onOpen3DSettings = onOpen3DSettings
+        self.onDismissSettings = onDismissSettings
     }
 
     private var isEnded: Bool {
@@ -36,9 +40,11 @@ struct StreamWindowView: View {
         return false
     }
 
-    /// Extra physical gap between the window and both ornaments.
-    private var ornamentGap: CGFloat {
-        physicalMetrics.convert(0.5, from: .centimeters)
+    private var usesCurvedSpatialInput: Bool {
+        settings.screenCurvature > 0.5
+            && settings.mouseInputMode != .touchpad
+            && !model.isMouseCaptured
+            && !model.showSBSConfirm
     }
 
     var body: some View {
@@ -53,10 +59,7 @@ struct StreamWindowView: View {
 
             // The picture is a RealityKit plane. With no opaque SwiftUI layer
             // behind it, the window's own background cannot fight with it.
-            if model.isStreaming, model.flatHDRModeActive, !showFullScreenHDR {
-                FlatHDRVideoView(layer: model.flatHDRVideoLayer)
-                    .allowedDynamicRange(.high)
-            } else if let texture = model.videoTexture, model.isStreaming {
+            if let texture = model.videoTexture, model.isStreaming {
                 StreamVideoSurface(
                     texture: texture,
                     mailbox: model.frameMailbox,
@@ -91,30 +94,29 @@ struct StreamWindowView: View {
                         model.videoMode = .sideBySide3D
                     },
                     onShow3DSettings: {
-                        openWindow(id: "stream-3d-settings")
+                        if let onOpen3DSettings {
+                            onOpen3DSettings()
+                        } else {
+                            openWindow(id: "stream-3d-settings")
+                        }
                     },
                     onCancelSBS: {
                         model.showSBSConfirm = false
+                    },
+                    usesCurvedSpatialInput: usesCurvedSpatialInput,
+                    onSpatialTouchEvent: { id, phase, uv in
+                        model.handleSpatialTouch(id: id, phase: phase, normalizedUV: uv)
+                    },
+                    onSpatialPointerClick: {
+                        model.enterMouseCaptureFromCurvedPointer()
                     }
                 )
+                .allowedDynamicRange(.high)
             }
 
             StreamWindowInputViewRepresentable(view: model.inputView)
                 .ignoresSafeArea()
-
-            if model.isStreaming, model.flatHDRModeActive, !showFullScreenHDR {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button("Full Screen HDR") {
-                            showFullScreenHDR = true
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .padding(16)
-                    }
-                    Spacer()
-                }
-            }
+                .allowsHitTesting(!usesCurvedSpatialInput)
 
             if !model.isStreaming {
                 StreamGlassOverlay(isInteractive: isEnded) {
@@ -141,61 +143,12 @@ struct StreamWindowView: View {
         // Do not wrap the scene content in a SwiftUI clip/mask: a masked
         // subtree is rendered offscreen, which softens video.
         .persistentSystemOverlays(model.hidesStreamChrome ? .hidden : .automatic)
-        .ornament(attachmentAnchor: .scene(.bottom), contentAlignment: .top) {
-            VStack(spacing: 10) {
-                if keyboardHintVisible {
-                    StreamHintPanel {
-                        VStack(spacing: 6) {
-                            Label("Keyboard Active", systemImage: "keyboard")
-                                .font(.headline)
-                            Text("Use the on-screen keyboard to type.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .transition(.opacity)
-                }
-                if !model.hidesStreamChrome {
-                    StreamControlsView(
-                        model: model,
-                        onExit: onExit,
-                        onOpenSettings: {
-                            openWindow(id: "stream-settings-window")
-                        }
-                    )
-                }
-            }
-            .padding(.top, ornamentGap)
-        }
-        .ornament(attachmentAnchor: .scene(.top), contentAlignment: .bottom) {
-            VStack(spacing: 8) {
-                if model.connectionPoor, model.isStreaming {
-                    Label("Poor Connection", systemImage: "wifi.exclamationmark")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.yellow)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .glassBackgroundEffect(in: Capsule())
-                }
-                if settings.showStats, model.isStreaming, !model.statsText.isEmpty {
-                    StreamStatsPanel(text: model.statsText)
-                }
-            }
-            .padding(.bottom, ornamentGap)
-        }
+        .preferredSurroundingsEffect(settings.dimSurroundings ? .dark : nil)
         .onChange(of: presentation.restartRecommended) { _, requested in
             guard requested else { return }
             presentation.clearRestartRequest()
             guard model.isStreaming else { return }
             showRestartPrompt = true
-        }
-        .fullScreenCover(isPresented: $showFullScreenHDR) {
-            FlatHDRFullScreenView(layer: model.flatHDRVideoLayer) {
-                showFullScreenHDR = false
-            }
-        }
-        .onChange(of: model.flatHDRModeActive) { _, active in
-            showFullScreenHDR = active
         }
         .alert(
             "Some settings require restarting the stream to take effect.",
@@ -205,7 +158,11 @@ struct StreamWindowView: View {
                 // Close the settings panel first: a reconnect makes the host
                 // re-send its settings, which would reopen this prompt in a
                 // loop if the panel were still comparing against its baseline.
-                dismissWindow(id: "stream-settings-window")
+                if let onDismissSettings {
+                    onDismissSettings()
+                } else {
+                    dismissWindow(id: "stream-settings-window")
+                }
                 Task { await model.restart() }
             }
             Button("Not Now", role: .cancel) {}
@@ -219,23 +176,88 @@ struct StreamWindowView: View {
                 mvLogPointer(model.inputView), mvLogPointer(model.inputView.window)
             )
             model.inputView.isUserInteractionEnabled = !model.showSBSConfirm
-            model.setBackgrounded(scenePhase == .background)
+            if let scene = model.inputView.window?.windowScene {
+                model.setBackgrounded(StreamSessionModel.isBackgrounded(for: scene.activationState))
+            }
         }
         .onChange(of: model.showSBSConfirm) { _, showing in
             // While the confirmation card floats over the picture, let its
             // buttons receive the pinch instead of forwarding it to the host.
             model.inputView.isUserInteractionEnabled = !showing
         }
-        .onChange(of: scenePhase) { _, newPhase in
-            // Focus changes report .inactive and must not pause the stream.
-            // Only a real background (or another immersive app) does.
-            model.setBackgrounded(newPhase == .background)
-            if newPhase == .active {
-                model.scheduleReconnectAfterBackgroundIfNeeded()
-            }
-        }
         .modifier(StreamInputSettingsObserver(model: model, settings: settings))
         .modifier(StreamVideoSettingsObserver(model: model, settings: settings))
+    }
+
+}
+
+struct StreamTopOrnamentView: View {
+    @Environment(\.physicalMetrics) private var physicalMetrics
+    @Bindable private var settings = StreamSettingsStore.shared
+    let model: StreamSessionModel
+
+    private var ornamentGap: CGFloat {
+        physicalMetrics.convert(0.5, from: .centimeters)
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if model.connectionPoor, model.isStreaming {
+                Label("Poor Connection", systemImage: "wifi.exclamationmark")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.yellow)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .glassBackgroundEffect(in: Capsule())
+            }
+            if settings.showStats, model.isStreaming, !model.statsText.isEmpty {
+                StreamStatsPanel(text: model.statsText)
+            }
+        }
+        .padding(.bottom, ornamentGap)
+    }
+}
+
+struct StreamBottomOrnamentView: View {
+    @Environment(\.physicalMetrics) private var physicalMetrics
+    let model: StreamSessionModel
+    let onExit: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpen3DSettings: () -> Void
+    let onSetKeyboardVisible: (Bool) -> Void
+
+    @State private var keyboardHintVisible = false
+    @State private var keyboardHintTask: Task<Void, Never>?
+
+    private var ornamentGap: CGFloat {
+        physicalMetrics.convert(0.5, from: .centimeters)
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if keyboardHintVisible {
+                StreamHintPanel {
+                    VStack(spacing: 6) {
+                        Label("Keyboard Active", systemImage: "keyboard")
+                            .font(.headline)
+                        Text("Use the on-screen keyboard to type.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .transition(.opacity)
+            }
+            if !model.hidesStreamChrome {
+                StreamControlsView(
+                    model: model,
+                    onExit: onExit,
+                    onOpenSettings: onOpenSettings,
+                    onOpen3DSettings: onOpen3DSettings,
+                    onSetKeyboardVisible: onSetKeyboardVisible
+                )
+            }
+        }
+        .padding(.top, ornamentGap)
         .onReceive(NotificationCenter.default.publisher(for: .streamKeyboardDidActivate)) { _ in
             showKeyboardHint()
         }
@@ -260,74 +282,14 @@ struct StreamWindowView: View {
             }
         }
     }
-
-}
-
-private struct FlatHDRFullScreenView: View {
-    let layer: CAMetalLayer
-    let onClose: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            FlatHDRVideoView(layer: layer)
-                .ignoresSafeArea()
-                .allowedDynamicRange(.high)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.title3)
-                    .padding(12)
-                    .glassBackgroundEffect(in: Circle())
-            }
-            .buttonStyle(.plain)
-            .padding(24)
-        }
-        .background(Color.black.ignoresSafeArea())
-    }
-}
-
-private final class FlatHDRHostView: UIView {
-    let metalLayer: CAMetalLayer
-
-    init(metalLayer: CAMetalLayer) {
-        self.metalLayer = metalLayer
-        super.init(frame: .zero)
-        backgroundColor = .black
-        isUserInteractionEnabled = false
-        layer.addSublayer(metalLayer)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        metalLayer.frame = bounds
-        CATransaction.commit()
-    }
-}
-
-private struct FlatHDRVideoView: UIViewRepresentable {
-    let layer: CAMetalLayer
-
-    func makeUIView(context: Context) -> FlatHDRHostView {
-        FlatHDRHostView(metalLayer: layer)
-    }
-
-    func updateUIView(_ view: FlatHDRHostView, context: Context) {
-        view.setNeedsLayout()
-    }
 }
 
 private struct StreamControlsView: View {
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.dismissWindow) private var dismissWindow
-
     let model: StreamSessionModel
     let onExit: () -> Void
     let onOpenSettings: () -> Void
+    let onOpen3DSettings: () -> Void
+    let onSetKeyboardVisible: (Bool) -> Void
 
     @Bindable private var settings = StreamSettingsStore.shared
     @Bindable private var keyboardWindow = StreamKeyboardWindowState.shared
@@ -338,6 +300,13 @@ private struct StreamControlsView: View {
         return false
     }
 
+    private var usesCurvedSpatialInput: Bool {
+        settings.screenCurvature > 0.5
+            && settings.mouseInputMode != .touchpad
+            && !model.isMouseCaptured
+            && !model.showSBSConfirm
+    }
+
     private var keyboardBinding: Binding<Bool> {
         Binding(
             get: { showKeyboard },
@@ -345,7 +314,7 @@ private struct StreamControlsView: View {
                 showKeyboard = newValue
                 keyboardWindow.wantsKeyboard = newValue
                 if newValue {
-                    openWindow(id: "stream-keyboard")
+                    onSetKeyboardVisible(true)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(350))
                         guard !Task.isCancelled, keyboardWindow.wantsKeyboard else { return }
@@ -359,7 +328,7 @@ private struct StreamControlsView: View {
                         name: .streamKeyboardDidDeactivate,
                         object: nil
                     )
-                    dismissWindow(id: "stream-keyboard")
+                    onSetKeyboardVisible(false)
                 }
             }
         )
@@ -388,9 +357,7 @@ private struct StreamControlsView: View {
                     model.showSBSConfirm = true
                 }
             },
-            onShow3DSettings: {
-                openWindow(id: "stream-3d-settings")
-            },
+            onShow3DSettings: onOpen3DSettings,
             onOpenSettings: onOpenSettings,
             onToggleMute: {
                 model.toggleMute()
@@ -511,7 +478,6 @@ private struct StreamVideoSettingsObserver: ViewModifier {
             .onChange(of: settings.antiShimmerMipmaps) { _, enabled in model.setAntiShimmerMipmaps(enabled) }
             .onChange(of: settings.hdrSdrBrightness) { _, value in model.setHDRSdrBrightness(Float(value)) }
             .onChange(of: settings.hdrSdrWhiteNits) { _, value in model.setHDRSdrWhiteNits(Float(value)) }
-            .onChange(of: settings.hdrColorTarget) { _, target in model.setHDRColorTarget(target) }
             .onChange(of: settings.hdrSaturation) { _, value in model.setHDRSaturation(Float(value)) }
             .onChange(of: settings.hdrHighlightHeadroom) { _, value in model.setHDRHighlightHeadroom(Float(value)) }
     }

@@ -48,6 +48,22 @@ public final class StreamAudioRenderer: NSObject {
     private let stateLock = NSLock()
     private var engineIsRunning = false
 
+    public typealias ExternalPCMHandler = @Sendable (UnsafePointer<Float>, Int, Int, Int) -> Void
+    private static let externalPCMLock = NSLock()
+    private nonisolated(unsafe) static var externalPCMHandler: ExternalPCMHandler?
+
+    static func setExternalPCMHandler(_ handler: ExternalPCMHandler?) {
+        externalPCMLock.lock()
+        externalPCMHandler = handler
+        externalPCMLock.unlock()
+    }
+
+    private static func currentExternalPCMHandler() -> ExternalPCMHandler? {
+        externalPCMLock.lock()
+        defer { externalPCMLock.unlock() }
+        return externalPCMHandler
+    }
+
     @objc(initWithOpusConfig:)
     public init?(opusConfig: UnsafePointer<OPUS_MULTISTREAM_CONFIGURATION>) {
         super.init()
@@ -130,8 +146,12 @@ public final class StreamAudioRenderer: NSObject {
     @objc public func start() {
         engineQueue.async { [weak self] in
             guard let self, !self.isStopped else { return }
-            self.ring.setSuspended(false)
             self.setRunning(true)
+            guard Self.currentExternalPCMHandler() == nil else {
+                self.ring.setSuspended(true)
+                return
+            }
+            self.ring.setSuspended(false)
             self.installObserversIfNeeded()
             if self.engine == nil {
                 self.buildEngine()
@@ -178,6 +198,7 @@ public final class StreamAudioRenderer: NSObject {
         if active {
             engineQueue.async { [weak self] in
                 guard let self, self.isRunning, !self.isStopped else { return }
+                guard Self.currentExternalPCMHandler() == nil else { return }
                 // Re-activate the session BEFORE touching the engine: the
                 // engine restart below needs an active route.
                 self.activateSession()
@@ -217,6 +238,7 @@ public final class StreamAudioRenderer: NSObject {
         engineQueue.async { [weak self] in
             guard let self else { return }
             self.spatialAudioEnabled = enabled
+            guard Self.currentExternalPCMHandler() == nil else { return }
             self.applySpatialExperience()
         }
     }
@@ -309,6 +331,13 @@ public final class StreamAudioRenderer: NSObject {
         lifecycleLock.unlock()
 
         guard decoded > 0 else { return }
+        if let handler = Self.currentExternalPCMHandler() {
+            pcmBuffer.withUnsafeBufferPointer { samples in
+                guard let base = samples.baseAddress else { return }
+                handler(base, Int(decoded), sampleRate, channelCount)
+            }
+            return
+        }
         pcmBuffer.withUnsafeBufferPointer { samples in
             ring.write(samples.baseAddress!, frames: Int(decoded))
         }

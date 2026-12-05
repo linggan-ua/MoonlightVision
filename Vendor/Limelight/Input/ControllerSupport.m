@@ -89,6 +89,14 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
     [controller.rightTriggerMotor setMotorAmplitude:rightTrigger];
 }
 
+static void MVRunOnMainThreadSync(dispatch_block_t block) {
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), block);
+    }
+}
+
 - (void) setMotionEventState:(uint16_t)controllerNumber motionType:(uint8_t)motionType reportRateHz:(uint16_t)reportRateHz
 {
     if (@available(iOS 14.0, tvOS 14.0, *)) {
@@ -113,7 +121,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                     GCAcceleration emptyAccelSample = {};
                     controller.lastAccelSample = emptyAccelSample;
                     
-                    dispatch_sync(dispatch_get_main_queue(), ^{
+                    MVRunOnMainThreadSync(^{
                         controller.accelTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
                             // Don't send duplicate samples
                             GCAcceleration lastAccelSample = controller.lastAccelSample;
@@ -143,7 +151,7 @@ static const double MOUSE_SPEED_DIVISOR = 1.25;
                     GCRotationRate emptyGyroSample = {};
                     controller.lastGyroSample = emptyGyroSample;
                     
-                    dispatch_sync(dispatch_get_main_queue(), ^{
+                    MVRunOnMainThreadSync(^{
                         controller.gyroTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 / reportRateHz repeats:YES block:^(NSTimer *timer) {
                             // Don't send duplicate samples
                             GCRotationRate lastGyroSample = controller.lastGyroSample;

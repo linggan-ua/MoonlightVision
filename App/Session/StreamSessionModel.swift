@@ -13,6 +13,7 @@ import Metal
 import Observation
 import QuartzCore
 import RealityKit
+import SwiftUI
 import UIKit
 import VideoToolbox
 
@@ -46,6 +47,11 @@ final class StreamSessionModel {
     private let realtime3DActivation = Realtime3DActivationFlag()
     /// The decoder of the active stream, for live 3D toggles and stats.
     private(set) var activeDecoder: DrawableVideoDecoder?
+    /// Experimental HLS cinema pipeline state (native `AVPlayerViewController`
+    /// playback for Apple's system Mount Hood / Theater environments).
+    private(set) var isHLSCinemaMode = StreamSettingsStore.shared.hlsCinemaMode
+    private(set) var hlsStreamURL: URL?
+    private var activeHLSRenderer: HLSCinemaVideoRenderer?
 
     /// 2D or side-by-side 3D presentation. Runtime-only, like the mature
     /// clients: each stream starts in 2D.
@@ -82,10 +88,6 @@ final class StreamSessionModel {
     private(set) var phase: Phase = .idle
     private(set) var statsText = ""
     private(set) var isBackgrounded = false
-    /// Flat HDR is captured at stream start and only changes on reconnect; a
-    /// live switch between the CAMetalLayer and the RealityKit drawable queue
-    /// would leave the surface cold for several frames.
-    private(set) var flatHDRModeActive = false
     /// Set when the app really backgrounds; returning to the foreground then
     /// rebuilds the connection in place.
     private var needsReconnectAfterBackground = false
@@ -112,34 +114,12 @@ final class StreamSessionModel {
     let localCursor = StreamLocalCursor()
     /// HDR-mode trims shared with the decoder's render thread.
     let hdrTrim = StreamHDRTrimState()
-    /// Flat HDR validation target. The decoder renders directly into this
-    /// CAMetalLayer, bypassing RealityKit's EDR clamp; the window hosts it.
-    /// (@Observable does not support lazy stored properties, so the layer is
-    /// cached statically and exposed read-only.)
-    private static let flatHDRVideoLayerStorage: CAMetalLayer = {
-        let layer = CAMetalLayer()
-        // BGR10A2Unorm (raw 94; the visionOS SDK leaves the case untagged)
-        layer.pixelFormat = MTLPixelFormat(rawValue: 94) ?? .bgra10_xr
-        layer.framebufferOnly = true
-        layer.isOpaque = true
-        layer.contentsGravity = .resizeAspect
-        layer.colorspace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
-        layer.wantsExtendedDynamicRangeContent = true
-        layer.toneMapMode = .never
-        if #available(visionOS 26.0, *) {
-            // Match the probe's stable layer configuration while keeping the
-            // system tone map disabled.
-            layer.preferredDynamicRange = .high
-            layer.contentsHeadroom = 8.0
-        }
-        return layer
-    }()
-    var flatHDRVideoLayer: CAMetalLayer { Self.flatHDRVideoLayerStorage }
 
     private var mouseStrategy: (any StreamMouseStrategy)?
     private let touchInput = StreamTouchInput()
     private(set) var isRestarting = false
     private(set) var hidesStreamChrome = false
+    private(set) var isMouseCaptured = false
     private var gameControllerInteraction: GCEventInteraction?
     private var controllerSupport: ControllerSupport?
     private var controllerDelegate: StreamControllerDelegate?
@@ -155,7 +135,6 @@ final class StreamSessionModel {
         hdrTrim.setSDRBrightness(Float(StreamSettingsStore.shared.hdrSdrBrightness))
         hdrTrim.setHighlightHeadroom(Float(StreamSettingsStore.shared.hdrHighlightHeadroom))
         hdrTrim.setSDRWhiteNits(Float(StreamSettingsStore.shared.hdrSdrWhiteNits))
-        hdrTrim.setOutputGamut(StreamSettingsStore.shared.hdrColorTarget.shaderValue)
         hdrTrim.setSaturation(Float(StreamSettingsStore.shared.hdrSaturation))
     }
 
@@ -303,11 +282,6 @@ final class StreamSessionModel {
         hdrTrim.setSDRWhiteNits(value)
     }
 
-    /// Switches the HDR output gamut between Display P3 and BT.709.
-    func setHDRColorTarget(_ target: HDRColorTarget) {
-        hdrTrim.setOutputGamut(target.shaderValue)
-    }
-
     /// Fine saturation calibration for the HDR presentation path.
     func setHDRSaturation(_ value: Float) {
         hdrTrim.setSaturation(value)
@@ -419,6 +393,9 @@ final class StreamSessionModel {
         videoTexture = nil
         videoTextureWidth = 0
         activeDecoder = nil
+        hlsStreamURL = nil
+        activeHLSRenderer = nil
+        StreamAudioRenderer.setExternalPCMHandler(nil)
         realtime3DActivation.isActive = false
 
         let manager = streamManager
@@ -437,6 +414,12 @@ final class StreamSessionModel {
         phase = .idle
         started = false
         await start()
+    }
+
+    /// Only a real `.background` scene transition pauses rendering and input;
+    /// `.unattached` and `.foregroundInactive` (focus changes) stay active.
+    static func isBackgrounded(for activationState: UIScene.ActivationState) -> Bool {
+        activationState == .background
     }
 
     /// Called from the stream scene when visionOS backgrounds or foregrounds the window.
@@ -525,10 +508,22 @@ final class StreamSessionModel {
 
         phase = .preparing
         connectionPoor = false
+        let hlsMode = StreamSettingsStore.shared.hlsCinemaMode
+        isHLSCinemaMode = hlsMode
+        hlsStreamURL = nil
+        activeHLSRenderer = nil
         let config = makeConfiguration()
         activeConfig = config
-        realtime3DActivation.isActive = isRealtime3DActive
-        prepareVideoTexture(for: config)
+        if hlsMode {
+            HLSCinemaLog.write("[HLS] Session start \(config.width)x\(config.height)@\(config.frameRate) formats=0x\(String(config.supportedVideoFormats, radix: 16)) audioCfg=0x\(String(config.audioConfiguration, radix: 16))")
+            videoTexture = nil
+            videoTextureWidth = 0
+            realtime3DActivation.isActive = false
+        } else {
+            StreamAudioRenderer.setExternalPCMHandler(nil)
+            realtime3DActivation.isActive = isRealtime3DActive
+            prepareVideoTexture(for: config)
+        }
         setupInput(config: config)
         MVSetStreamVolume(Float(volume))
         MVSetStreamSpatialAudio(StreamSettingsStore.shared.spatialAudio)
@@ -615,13 +610,18 @@ final class StreamSessionModel {
         }
 
         connectionDelegate = delegate
-        guard let texture = videoTexture else {
-            finish(message: String(localized: "Could not start the stream."))
-            return
+        let texture: TextureResource?
+        if hlsMode {
+            texture = nil
+        } else {
+            guard let prepared = videoTexture else {
+                finish(message: String(localized: "Could not start the stream."))
+                return
+            }
+            texture = prepared
         }
         let hdr = StreamSettingsStore.shared.hdrEnabled
         let mipmappedOutput = StreamSettingsStore.shared.antiShimmerMipmaps
-        let renderingPaused = isBackgrounded
         let useFramePacing = config.useFramePacing
         let activation = realtime3DActivation
         let hdrTrimState = hdrTrim
@@ -629,6 +629,24 @@ final class StreamSessionModel {
         guard let manager = StreamManager(
             config: config,
             rendererProvider: { [weak self] in
+                if hlsMode {
+                    let renderer = HLSCinemaVideoRenderer(callbacks: delegate) { [weak self] url in
+                        self?.hlsStreamURL = url
+                    }
+                    StreamAudioRenderer.setExternalPCMHandler { [weak renderer] samples, frames, sampleRate, channels in
+                        renderer?.appendAudioPCM(
+                            samples,
+                            frameCount: frames,
+                            sampleRate: sampleRate,
+                            channelCount: channels
+                        )
+                    }
+                    self?.activeHLSRenderer = renderer
+                    return renderer
+                }
+                guard let texture else {
+                    fatalError("Missing videoTexture for non-HLS stream")
+                }
                 let decoder = DrawableVideoDecoder(
                     texture: texture,
                     callbacks: delegate,
@@ -645,8 +663,7 @@ final class StreamSessionModel {
                             mode: 0,
                             sdrBrightness: trim.sdrSnapshot,
                             edrHeadroom: trim.headroomSnapshot,
-                            sdrWhiteNits: trim.sdrWhiteSnapshot,
-                            outputGamut: trim.outputGamutSnapshot
+                            sdrWhiteNits: trim.sdrWhiteSnapshot
                         )
                     },
                     enhancementsProvider: nil,
@@ -660,13 +677,7 @@ final class StreamSessionModel {
                 )
                 // Must be set before setup(): it decides the initial queue width.
                 decoder.setStereoOutputEnabled(self?.isRealtime3DActive ?? false)
-                decoder.setRenderingPaused(renderingPaused)
-                let activeFlatHDR = StreamSettingsStore.shared.flatHDRMode
-                self?.flatHDRModeActive = activeFlatHDR
-                decoder.setFlatHDRLayer(
-                    self?.flatHDRVideoLayer,
-                    enabled: activeFlatHDR
-                )
+                decoder.setRenderingPaused(self?.isBackgrounded ?? false)
                 decoder.onHDRWhiteSample = { [weak self] nits in
                     Task { @MainActor in
                         NSLog("[Stream] HDR white measured: %.1f nit", nits)
@@ -795,8 +806,9 @@ final class StreamSessionModel {
             }
             // AV1 Main10 is not advertised on visionOS: VTIsHardwareDecodeSupported
             // is per-codec, not per-profile, and the Vision Pro AV1 decoder was
-            // observed freezing on an HDR Main10 stream. Keep AV1 for SDR only.
-            if av1Supported {
+            // observed freezing on an HDR Main10 stream. Keep AV1 for SDR only,
+            // and skip AV1 in HLS Cinema Mode so AVAssetWriter passthrough uses HEVC/H.264.
+            if av1Supported, !settings.hlsCinemaMode {
                 formats |= Int32(VIDEO_FORMAT_AV1_MAIN8)
             }
         case .h264:
@@ -809,10 +821,7 @@ final class StreamSessionModel {
                 }
             }
         case .av1:
-            // AV1 Main10 is not advertised on visionOS: VTIsHardwareDecodeSupported
-            // is per-codec, not per-profile, and the Vision Pro AV1 decoder was
-            // observed freezing on an HDR Main10 stream. Keep AV1 for SDR only.
-            if av1Supported {
+            if av1Supported, !settings.hlsCinemaMode {
                 formats |= Int32(VIDEO_FORMAT_AV1_MAIN8)
             }
             // HEVC is a fallback when the host or client cannot do AV1.
@@ -859,6 +868,21 @@ final class StreamSessionModel {
     // MARK: - Input
 
     private func setupInput(config: StreamConfiguration) {
+        if isHLSCinemaMode {
+            // In HLS Cinema Mode, AVPlayerViewController owns transport & Environment UI,
+            // so avoid installing touch/mouse interception while keeping ControllerSupport active.
+            if controllerSupport == nil {
+                let delegate = StreamControllerDelegate()
+                delegate.onExitRequested = { [weak self] in
+                    Task { @MainActor in
+                        self?.stop()
+                    }
+                }
+                controllerDelegate = delegate
+                controllerSupport = ControllerSupport(config: config, delegate: delegate)
+            }
+            return
+        }
         if inputActive {
             // A restart keeps the same view and window, so the input stack is
             // still alive; only the stream geometry changed.
@@ -951,6 +975,7 @@ final class StreamSessionModel {
     func refreshChromeVisibility() {
         let settings = StreamSettingsStore.shared
         let captured = mouseStrategy?.isCaptured ?? false
+        isMouseCaptured = captured
         touchInput.setSuppressRestoreTap(settings.suppressRestoreTap)
         touchInput.setChromeHidden(captured)
         inputView.setTouchpadMode(settings.mouseInputMode == .touchpad)
@@ -971,6 +996,23 @@ final class StreamSessionModel {
             touchInput.suppressNextContact()
         }
         strategy.setCaptured(false)
+    }
+
+    /// Routes a 3D curved-mesh spatial pinch contact directly to the host.
+    func handleSpatialTouch(
+        id: SpatialEventCollection.Event.ID,
+        phase: SpatialEventCollection.Event.Phase,
+        normalizedUV: SIMD2<Float>
+    ) {
+        if phase == .active, isMouseCaptured {
+            exitMouseCapture()
+        }
+        touchInput.handleSpatialEvent(id: id, phase: phase, normalizedUV: normalizedUV)
+    }
+
+    /// Enters mouse capture when a pointer click hits the curved 3D collider.
+    func enterMouseCaptureFromCurvedPointer() {
+        mouseStrategy?.setCaptured(true)
     }
 
     /// Applies a mouse tracking mode change to the live strategy.
@@ -1013,6 +1055,7 @@ final class StreamSessionModel {
         mouseStrategy?.stop()
         mouseStrategy = nil
         hidesStreamChrome = false
+        isMouseCaptured = false
         controllerSupport?.cleanup()
         controllerSupport = nil
         controllerDelegate = nil
@@ -1040,6 +1083,9 @@ final class StreamSessionModel {
         showSBSConfirm = false
         realtime3DActivation.isActive = false
         activeDecoder = nil
+        hlsStreamURL = nil
+        activeHLSRenderer = nil
+        StreamAudioRenderer.setExternalPCMHandler(nil)
         frameMailbox.clear()
         videoTexture = nil
         if case .ended = phase { return }

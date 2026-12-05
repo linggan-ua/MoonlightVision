@@ -25,6 +25,8 @@ struct StreamControlBar: View {
     @Bindable private var settings = StreamSettingsStore.shared
 
     @State private var suppress3DChange = false
+    @State private var showWindowPopover = false
+    @State private var showHDRPopover = false
 
     private enum QuickAudioMode: String, CaseIterable, Identifiable {
         case stereo
@@ -102,6 +104,23 @@ struct StreamControlBar: View {
             }
             .toggleStyle(.button)
 
+            Toggle(isOn: $settings.dimSurroundings) {
+                Label("Dim Surroundings", systemImage: settings.dimSurroundings ? "moon.fill" : "sun.max")
+            }
+            .toggleStyle(.button)
+            .help("Dim the surrounding passthrough environment to boost HDR contrast.")
+
+            Button {
+                showHDRPopover = false
+                showWindowPopover.toggle()
+            } label: {
+                Label("Window", systemImage: "rectangle.roundedtop")
+            }
+            .help("Adjust screen curvature and window corner radius.")
+            .popover(isPresented: $showWindowPopover) {
+                StreamWindowSettingsPopover(settings: settings)
+            }
+
             Toggle(isOn: desktop3DBinding) {
                 Label("3D", systemImage: "view.3d")
             }
@@ -153,6 +172,22 @@ struct StreamControlBar: View {
             }
             .help("Spatial Audio applies live; Stereo and 7.1 apply on the next stream.")
 
+            if settings.hdrEnabled {
+                Button {
+                    showWindowPopover = false
+                    showHDRPopover.toggle()
+                } label: {
+                    Text("HDR")
+                        .font(.caption.weight(.semibold))
+                        .fixedSize()
+                }
+                .accessibilityLabel("HDR")
+                .help("Adjust HDR brightness, white point, and saturation.")
+                .popover(isPresented: $showHDRPopover) {
+                    StreamHDRSettingsPopover(settings: settings)
+                }
+            }
+
             Divider().frame(height: 26)
 
             Button(action: onToggleMute) {
@@ -174,6 +209,11 @@ struct StreamControlBar: View {
         .labelStyle(.iconOnly)
         .padding(12)
         .glassBackgroundEffect()
+        .onChange(of: settings.hdrEnabled) { _, enabled in
+            if !enabled {
+                showHDRPopover = false
+            }
+        }
     }
 
     private var desktop3DBinding: Binding<Bool> {
@@ -189,5 +229,121 @@ struct StreamControlBar: View {
                 }
             }
         )
+    }
+}
+
+private struct StreamWindowSettingsPopover: View {
+    @Bindable var settings: StreamSettingsStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Window", systemImage: "rectangle.roundedtop")
+                .font(.headline)
+
+            popoverSliderRow(
+                "Screen Curvature",
+                value: $settings.screenCurvature,
+                range: 0...100,
+                step: 1,
+                valueText: StreamSettingsStore.screenCurvatureDescription(for: settings.screenCurvature),
+                reset: { settings.screenCurvature = StreamSettingsStore.WindowDefault.screenCurvature }
+            )
+
+            Divider()
+
+            popoverSliderRow(
+                "Window Corner Radius",
+                value: $settings.windowCornerRadius,
+                range: 0...3,
+                step: 0.1,
+                valueText: String(format: "%.1f%%", settings.windowCornerRadius),
+                reset: { settings.windowCornerRadius = StreamSettingsStore.WindowDefault.cornerRadius }
+            )
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(20)
+        .frame(width: 340)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct StreamHDRSettingsPopover: View {
+    @Bindable var settings: StreamSettingsStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("HDR", systemImage: "sparkles")
+                .font(.headline)
+
+            popoverSliderRow(
+                "HDR Content Brightness",
+                value: $settings.hdrHighlightHeadroom,
+                range: 1.1...4.0,
+                step: 0.1,
+                valueText: String(format: "%.1f×", settings.hdrHighlightHeadroom),
+                reset: { settings.hdrHighlightHeadroom = StreamSettingsStore.HDRDefault.highlightHeadroom }
+            )
+
+            popoverSliderRow(
+                "SDR White Point",
+                value: $settings.hdrSdrWhiteNits,
+                range: 80...480,
+                step: 0.1,
+                valueText: String(format: "%.1f nit", settings.hdrSdrWhiteNits),
+                reset: { settings.hdrSdrWhiteNits = StreamSettingsStore.HDRDefault.sdrWhiteNits }
+            )
+
+            popoverSliderRow(
+                "SDR Content Brightness",
+                value: $settings.hdrSdrBrightness,
+                range: 0.25...1.5,
+                step: 0.05,
+                valueText: String(format: "%.2f×", settings.hdrSdrBrightness),
+                reset: { settings.hdrSdrBrightness = StreamSettingsStore.HDRDefault.sdrBrightness }
+            )
+
+            popoverSliderRow(
+                "HDR & SDR Saturation",
+                value: $settings.hdrSaturation,
+                range: 0.85...1.15,
+                step: 0.01,
+                valueText: String(format: "%.2f×", settings.hdrSaturation),
+                reset: { settings.hdrSaturation = StreamSettingsStore.HDRDefault.saturation }
+            )
+        }
+        .labelStyle(.titleAndIcon)
+        .padding(20)
+        .frame(width: 380)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+@ViewBuilder
+private func popoverSliderRow(
+    _ title: LocalizedStringKey,
+    value: Binding<Double>,
+    range: ClosedRange<Double>,
+    step: Double,
+    valueText: String,
+    reset: @escaping () -> Void
+) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+        HStack {
+            Text(title)
+                .font(.subheadline)
+            Spacer()
+            Text(valueText)
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        HStack(spacing: 10) {
+            Slider(value: value, in: range, step: step)
+            Button(action: reset) {
+                Image(systemName: "arrow.counterclockwise")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Reset"))
+        }
     }
 }

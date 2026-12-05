@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import SwiftUI
 import UIKit
 
 /// Handles gaze + pinch / direct touches on the picture. visionOS delivers a
@@ -22,12 +23,14 @@ protocol StreamDirectTouchDelegate: AnyObject {
 @MainActor
 final class StreamTouchInput: StreamDirectTouchDelegate {
     private var touchIDs: [ObjectIdentifier: UInt32] = [:]
+    private var spatialTouchIDs: [SpatialEventCollection.Event.ID: UInt32] = [:]
     private var nextID: UInt32 = 1
     /// While the mouse has hidden the controls, the first gaze tap only
     /// restores them. Suppress that whole contact so it cannot click the host.
     private var chromeHidden = false
     private var suppressRestoreTap = false
     private var suppressedTouches = Set<ObjectIdentifier>()
+    private var suppressedSpatialTouches = Set<SpatialEventCollection.Event.ID>()
     private var suppressNextContactPending = false
     private var size = StreamInputSize(
         hostWidth: 1920,
@@ -52,6 +55,7 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
 
     /// Fallback used when the host does not advertise touch/pen support.
     private weak var fallbackTouch: UITouch?
+    private var fallbackSpatialID: SpatialEventCollection.Event.ID?
     private var fallbackPressed = false
 
     func updateStreamSize(_ size: StreamInputSize) {
@@ -258,12 +262,55 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         }
         fallbackPressed = false
         fallbackTouch = nil
+        fallbackSpatialID = nil
         touchIDs.removeAll()
+        spatialTouchIDs.removeAll()
         suppressedTouches.removeAll()
+        suppressedSpatialTouches.removeAll()
         touchpadContacts.removeAll()
         touchpadCentroid = nil
         touchpadMoved = false
         touchpadTwoFinger = false
+    }
+
+    /// Forwards curved 3D RealityKit spatial pinch events using unprojected `[0, 1]²` UV coordinates.
+    func handleSpatialEvent(
+        id: SpatialEventCollection.Event.ID,
+        phase: SpatialEventCollection.Event.Phase,
+        normalizedUV: SIMD2<Float>
+    ) {
+        guard !touchpadMode else { return }
+        let normalized = CGPoint(x: CGFloat(normalizedUV.x), y: CGFloat(normalizedUV.y))
+
+        switch phase {
+        case .active:
+            if suppressedSpatialTouches.contains(id) { return }
+            if let touchID = spatialTouchIDs[id] {
+                dispatchEvent(Self.moveEvent, id: touchID, normalized: normalized, uiTouch: nil, spatialID: id)
+            } else {
+                if suppressNextContactPending {
+                    suppressNextContactPending = false
+                    suppressedSpatialTouches.insert(id)
+                    return
+                }
+                if chromeHidden && suppressRestoreTap {
+                    suppressedSpatialTouches.insert(id)
+                    return
+                }
+                let touchID = nextID
+                nextID &+= 1
+                spatialTouchIDs[id] = touchID
+                dispatchEvent(Self.downEvent, id: touchID, normalized: normalized, uiTouch: nil, spatialID: id)
+            }
+        case .ended:
+            if suppressedSpatialTouches.remove(id) != nil { return }
+            guard let touchID = spatialTouchIDs.removeValue(forKey: id) else { return }
+            dispatchEvent(Self.upEvent, id: touchID, normalized: normalized, uiTouch: nil, spatialID: id)
+        default:
+            if suppressedSpatialTouches.remove(id) != nil { return }
+            guard let touchID = spatialTouchIDs.removeValue(forKey: id) else { return }
+            dispatchEvent(Self.cancelEvent, id: touchID, normalized: normalized, uiTouch: nil, spatialID: id)
+        }
     }
 
     // MARK: - Sending
@@ -287,7 +334,16 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         in view: UIView
     ) {
         guard let normalized = normalizedLocation(of: touch, in: view) else { return }
+        dispatchEvent(event, id: id, normalized: normalized, uiTouch: touch, spatialID: nil)
+    }
 
+    private func dispatchEvent(
+        _ event: UInt8,
+        id: UInt32,
+        normalized: CGPoint,
+        uiTouch: UITouch?,
+        spatialID: SpatialEventCollection.Event.ID?
+    ) {
         if hostSupportsTouch {
             // Touch coordinates are normalized over the whole host frame; in
             // side-by-side 3D the picture shows one eye's half, so compress
@@ -308,29 +364,37 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
 
         // Sunshine hosts that don't support touch fall back to an absolute
         // mouse contact: down presses, move positions, up releases.
+        let matchesActiveFallback = (uiTouch != nil && fallbackTouch === uiTouch)
+            || (spatialID != nil && fallbackSpatialID == spatialID)
+
         switch event {
         case Self.downEvent:
-            sendFallbackPosition(normalized, in: view)
+            sendFallbackPosition(normalized)
             if !fallbackPressed {
                 fallbackPressed = true
-                fallbackTouch = touch
+                fallbackTouch = uiTouch
+                fallbackSpatialID = spatialID
                 LiSendMouseButtonEvent(0x07, Int32(0x01))
             }
         case Self.moveEvent:
-            if fallbackTouch === touch {
-                sendFallbackPosition(normalized, in: view)
+            if matchesActiveFallback {
+                sendFallbackPosition(normalized)
             }
         case Self.upEvent:
-            if fallbackTouch === touch {
-                sendFallbackPosition(normalized, in: view)
-                fallbackRelease(touch, in: view)
+            if matchesActiveFallback {
+                sendFallbackPosition(normalized)
+                releaseFallbackMouseButton()
+            }
+        case Self.cancelEvent:
+            if matchesActiveFallback {
+                releaseFallbackMouseButton()
             }
         default:
             break
         }
     }
 
-    private func sendFallbackPosition(_ normalized: CGPoint, in view: UIView) {
+    private func sendFallbackPosition(_ normalized: CGPoint) {
         let x = Int32((normalized.x * CGFloat(size.displayedWidth)).rounded(.down))
         let y = Int32((normalized.y * CGFloat(size.displayedHeight)).rounded(.down))
         LiSendMousePositionEvent(
@@ -342,9 +406,14 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
     }
 
     private func fallbackRelease(_ touch: UITouch, in view: UIView) {
+        releaseFallbackMouseButton()
+    }
+
+    private func releaseFallbackMouseButton() {
         guard fallbackPressed else { return }
         fallbackPressed = false
         fallbackTouch = nil
+        fallbackSpatialID = nil
         LiSendMouseButtonEvent(0x08, Int32(0x01))
     }
 

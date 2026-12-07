@@ -39,18 +39,7 @@ struct StreamWindowRootView: View {
     var body: some View {
         Group {
             if let model = presentation.session {
-                if model.isHLSCinemaMode {
-                    HLSCinemaStreamView(
-                        model: model,
-                        onExit: {
-                            exitStream(for: model)
-                        },
-                        onOpenSettings: {
-                            openWindow(id: "stream-settings-window")
-                        }
-                    )
-                    .id(ObjectIdentifier(model))
-                } else if appliedInitialSize {
+                if appliedInitialSize {
                     CurvedModalPresentationHost(
                         waitForContentReady: false,
                         onPresentationChange: { isPresented in
@@ -80,6 +69,9 @@ struct StreamWindowRootView: View {
                                     } else {
                                         dismissWindow(id: "stream-keyboard")
                                     }
+                                },
+                                onEnterCinemaPlayer: {
+                                    model.setLiveCinemaDockActive(!model.isLiveCinemaDockActive)
                                 }
                             )
                         }

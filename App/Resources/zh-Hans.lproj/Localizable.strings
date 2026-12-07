@@ -263,19 +263,26 @@
 "Window Corner Radius" = "窗口圆角";
 "Screen Curvature" = "屏幕曲率";
 "Dim Surroundings" = "环境压暗";
-"Dim the surrounding passthrough environment to boost HDR contrast." = "压暗串流窗口周围的透视环境以增强 HDR 对比度。";
-"Darkens the room around the stream window to improve HDR contrast." = "压暗串流窗口周围的空间环境，显著提升 HDR 对比度与高光观感。";
+"Dims the surrounding passthrough environment around the stream window." = "调暗串流窗口周围的透视环境。";
 "HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose)." = "HDR 动态余量滑条（1.1–4.0×，默认 2.0× 为 1:1 完整保留原生 HDR 高光）。调低可柔和强高光，调高可继续提升亮度（过高可能过曝）。";
 "Flat" = "平面";
-"Adjust screen curvature and window corner radius." = "调整屏幕曲率和窗口圆角。";
-"Adjust HDR brightness, white point, and saturation." = "调整 HDR 亮度、白点和饱和度。";
+"Adjust screen curvature and window corner radius" = "调整屏幕曲率和窗口圆角";
+"Adjust HDR brightness, white point, and saturation" = "调整HDR亮度、白点和饱和度";
 "Experimental" = "实验性";
-"Cinema Mode (HLS)" = "观影模式（HLS）";
-"Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "通过本地 HLS 封装送入苹果原生播放器，支持停靠到胡德山湖面等系统内置观影环境。会带来约 1–2 秒缓冲延迟；曲面屏、HDR 精细调节、3D 与触控/鼠键捕获在此模式下不可用。";
-"Buffering HLS stream…" = "正在缓冲 HLS 画面…";
-"Show or hide the virtual keyboard." = "显示或隐藏虚拟键盘。";
-"Show or hide stream performance stats." = "显示或隐藏串流性能统计。";
-"Switch between screen touch and whole-screen touchpad." = "在屏幕直触与全屏触控板之间切换。";
+"Close stream window" = "关闭串流窗口";
+"Disconnect (game keeps running on host)" = "断开连接，主机上的游戏会继续运行";
+"Open virtual keyboard" = "打开虚拟键盘";
+"Close virtual keyboard" = "关闭虚拟键盘";
+"Show stream performance stats" = "显示串流性能统计";
+"Hide stream performance stats" = "隐藏串流性能统计";
+"Dim surroundings" = "调暗周围环境";
+"Restore surroundings brightness" = "恢复周围环境亮度";
+"Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings" = "启用实时转3D或切换到SBS模式，长按可打开3D设置";
+"Switch input mode: Touch / Touchpad" = "切换输入模式：触屏/触控板";
+"Spatial Audio applies live; Stereo and 7.1 apply on next stream" = "空间音频立即生效，立体声和7.1在下次串流生效";
+"Mute stream" = "串流静音";
+"Unmute stream" = "取消串流静音";
+"Open stream settings" = "打开串流设置窗口";
 "Reconnect to the host." = "重新连接到主机。";
 
 /* Changelog */
@@ -288,3 +295,15 @@
 "changelog.b1.base" = "首个 TestFlight 公测版：原生 visionOS 客户端，支持 mDNS 发现、手动添加、PIN 配对、Wake-on-LAN、应用列表与封面缓存。";
 "changelog.b1.video" = "H.264 / HEVC / AV1 硬解，HDR10，SBS 3D 与实时 2D→3D。";
 "changelog.b1.audio" = "立体声 / 5.1 / 7.1 与空间音频；手柄、键盘、鼠标捕获、触控板、注视捏合与虚拟键盘。";
+
+"Cinema Environment" = "环境观影";
+"Stream Controls" = "串流控制";
+"Picture" = "画面";
+"HDR Picture" = "HDR 画面调节";
+"SDR Picture" = "SDR 画面调节";
+"Brightness" = "亮度";
+"Contrast" = "对比度";
+"Saturation" = "饱和度";
+"Switch to system player to use the stream in Apple Environments" = "切换到系统播放器以支持在Apple环境中使用串流画面";
+"Return to Window" = "返回窗口";
+"Return to the normal stream window without reconnecting." = "返回普通串流窗口（无需重新连接）。";

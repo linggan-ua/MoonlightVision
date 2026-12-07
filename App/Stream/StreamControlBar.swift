@@ -22,13 +22,22 @@ struct StreamControlBar: View {
     let onShow3DSettings: () -> Void
     let onOpenSettings: () -> Void
     let onToggleMute: () -> Void
+    var onEnterCinemaPlayer: (() -> Void)? = nil
 
+    @Environment(\.physicalMetrics) private var physicalMetrics
     @Bindable private var settings = StreamSettingsStore.shared
+
+    private var ornamentGap: CGFloat {
+        physicalMetrics.convert(0.5, from: .centimeters)
+    }
 
     @State private var suppress3DChange = false
     @State private var showWindowPopover = false
     @State private var showHDRPopover = false
     @State private var interactionNonce = 0
+    @State private var buttonCenters: [String: CGFloat] = [:]
+    @State private var barWidth: CGFloat = 0
+    @Namespace private var tooltipNamespace
 
     private enum QuickAudioMode: String, CaseIterable, Identifiable {
         case stereo
@@ -87,139 +96,219 @@ struct StreamControlBar: View {
         }
     }
 
+    private var disconnectTooltip: LocalizedStringKey {
+        isEnded ? "Close stream window" : "Disconnect (game keeps running on host)"
+    }
+
+    private var keyboardTooltip: LocalizedStringKey {
+        showKeyboard ? "Close virtual keyboard" : "Open virtual keyboard"
+    }
+
+    private var statsTooltip: LocalizedStringKey {
+        showStats ? "Hide stream performance stats" : "Show stream performance stats"
+    }
+
+    private var dimSurroundingsTooltip: LocalizedStringKey {
+        settings.dimSurroundings ? "Restore surroundings brightness" : "Dim surroundings"
+    }
+
+    private var muteTooltip: LocalizedStringKey {
+        volume == 0 ? "Unmute stream" : "Mute stream"
+    }
+
+    private func tooltipX(for id: String) -> CGFloat {
+        let center = buttonCenters[id] ?? (barWidth * 0.5)
+        guard barWidth > 220 else { return center }
+        return min(max(center, 110), barWidth - 110)
+    }
+
     var body: some View {
-        HStack(spacing: 14) {
-            Button(action: onDisconnect) {
-                Label(isEnded ? "Close" : "Disconnect", systemImage: "xmark")
-            }
-            .help("Disconnect. The game keeps running on the host.")
-
-            Divider().frame(height: 26)
-
-            Toggle(isOn: $showKeyboard) {
-                Label("Keyboard", systemImage: "keyboard")
-            }
-            .toggleStyle(.button)
-            .help("Show or hide the virtual keyboard.")
-
-            Toggle(isOn: $showStats) {
-                Label("Stats", systemImage: "chart.bar.xaxis")
-            }
-            .toggleStyle(.button)
-            .help("Show or hide stream performance stats.")
-
-            Toggle(isOn: $settings.dimSurroundings) {
-                Label("Dim Surroundings", systemImage: settings.dimSurroundings ? "moon.fill" : "sun.max")
-            }
-            .toggleStyle(.button)
-            .help("Dim the surrounding passthrough environment to boost HDR contrast.")
-
-            Button {
-                showHDRPopover = false
-                showWindowPopover.toggle()
-            } label: {
-                Label("Window", systemImage: "rectangle.roundedtop")
-            }
-            .help("Adjust screen curvature and window corner radius.")
-            .popover(isPresented: $showWindowPopover) {
-                StreamWindowSettingsPopover(settings: settings)
-            }
-
-            Toggle(isOn: desktop3DBinding) {
-                Label("3D", systemImage: "view.3d")
-            }
-            .toggleStyle(.button)
-            .disabled(!canToggle3D)
-            .accessibilityLabel("SBS 3D")
-            .accessibilityValue(is3DEnabled ? "On" : "Off")
-            .help("Show the stream as side-by-side 3D. Long-press for 3D settings.")
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.55).onEnded { _ in
-                    interactionNonce += 1
-                    suppress3DChange = true
-                    onShow3DSettings()
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(1.5))
-                        suppress3DChange = false
-                    }
+        VStack(spacing: 0) {
+            // Tooltip row sits above the control bar and floats over the bottom
+            // edge of the stream window (UIHostingOrnament aligns to `.controlBarTop`),
+            // keeping both the window-to-bar gap and the system drag bar unchanged.
+            ZStack {
+                GazeTooltipPill(disconnectTooltip, id: "disconnect", in: tooltipNamespace, x: tooltipX(for: "disconnect"))
+                GazeTooltipPill(keyboardTooltip, id: "keyboard", in: tooltipNamespace, x: tooltipX(for: "keyboard"))
+                GazeTooltipPill(statsTooltip, id: "stats", in: tooltipNamespace, x: tooltipX(for: "stats"))
+                GazeTooltipPill(dimSurroundingsTooltip, id: "dim", in: tooltipNamespace, x: tooltipX(for: "dim"))
+                GazeTooltipPill("Adjust screen curvature and window corner radius", id: "window", in: tooltipNamespace, x: tooltipX(for: "window"))
+                if onEnterCinemaPlayer != nil {
+                    GazeTooltipPill("Switch to system player to use the stream in Apple Environments", id: "cinema", in: tooltipNamespace, x: tooltipX(for: "cinema"))
                 }
-            )
-
-            Button {
-                settings.mouseInputMode = settings.mouseInputMode == .touchpad
-                    ? .touchscreenGCMouse
-                    : .touchpad
-            } label: {
-                Label(
-                    "Touchpad Mode",
-                    systemImage: settings.mouseInputMode == .touchpad
-                        ? "cursorarrow.and.square.on.square.dashed"
-                        : "hand.tap.fill"
-                )
-            }
-            .accessibilityLabel("Touchpad Mode")
-            .accessibilityValue(settings.mouseInputMode == .touchpad ? "On" : "Off")
-            .help("Switch between screen touch and whole-screen touchpad.")
-
-            Menu {
-                ForEach(QuickAudioMode.allCases) { mode in
-                    Button {
-                        applyQuickAudio(mode)
-                    } label: {
-                        Label(
-                            mode.title,
-                            systemImage: mode == quickAudioMode ? "checkmark" : mode.symbol
-                        )
-                    }
+                GazeTooltipPill("Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings", id: "sbs3d", in: tooltipNamespace, x: tooltipX(for: "sbs3d"))
+                GazeTooltipPill("Switch input mode: Touch / Touchpad", id: "touchpad", in: tooltipNamespace, x: tooltipX(for: "touchpad"))
+                GazeTooltipPill("Spatial Audio applies live; Stereo and 7.1 apply on next stream", id: "audio", in: tooltipNamespace, x: tooltipX(for: "audio"))
+                if settings.hdrEnabled {
+                    GazeTooltipPill("Adjust HDR brightness, white point, and saturation", id: "hdr", in: tooltipNamespace, x: tooltipX(for: "hdr"))
                 }
-            } label: {
-                Label(quickAudioMode.title, systemImage: quickAudioMode.symbol)
+                GazeTooltipPill(muteTooltip, id: "mute", in: tooltipNamespace, x: tooltipX(for: "mute"))
+                GazeTooltipPill("Open stream settings", id: "settings", in: tooltipNamespace, x: tooltipX(for: "settings"))
             }
-            .help("Spatial Audio applies live; Stereo and 7.1 apply on the next stream.")
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
 
-            if settings.hdrEnabled {
+            HStack(spacing: 14) {
+                Button(action: onDisconnect) {
+                    Label(isEnded ? "Close" : "Disconnect", systemImage: "xmark")
+                }
+                .help(disconnectTooltip)
+                .gazeTooltipTarget(id: "disconnect", in: tooltipNamespace, centers: $buttonCenters)
+
+                Divider().frame(height: 26)
+
+                Toggle(isOn: $showKeyboard) {
+                    Label("Keyboard", systemImage: "keyboard")
+                }
+                .toggleStyle(.button)
+                .help(keyboardTooltip)
+                .gazeTooltipTarget(id: "keyboard", in: tooltipNamespace, centers: $buttonCenters)
+
+                Toggle(isOn: $showStats) {
+                    Label("Stats", systemImage: "chart.bar.xaxis")
+                }
+                .toggleStyle(.button)
+                .help(statsTooltip)
+                .gazeTooltipTarget(id: "stats", in: tooltipNamespace, centers: $buttonCenters)
+
+                Toggle(isOn: $settings.dimSurroundings) {
+                    Label("Dim Surroundings", systemImage: settings.dimSurroundings ? "moon.fill" : "moon")
+                }
+                .toggleStyle(.button)
+                .help(dimSurroundingsTooltip)
+                .gazeTooltipTarget(id: "dim", in: tooltipNamespace, centers: $buttonCenters)
+
                 Button {
-                    showWindowPopover = false
-                    showHDRPopover.toggle()
+                    showHDRPopover = false
+                    showWindowPopover.toggle()
                 } label: {
-                    Text("HDR")
-                        .font(.caption.weight(.semibold))
-                        .fixedSize()
+                    Label("Window", systemImage: "rectangle.roundedtop")
                 }
-                .accessibilityLabel("HDR")
-                .help("Adjust HDR brightness, white point, and saturation.")
-                .popover(isPresented: $showHDRPopover) {
-                    StreamHDRSettingsPopover(settings: settings)
+                .help("Adjust screen curvature and window corner radius")
+                .gazeTooltipTarget(id: "window", in: tooltipNamespace, centers: $buttonCenters)
+                .popover(isPresented: $showWindowPopover) {
+                    StreamWindowSettingsPopover(settings: settings)
                 }
+
+                if let onEnterCinemaPlayer {
+                    Button(action: onEnterCinemaPlayer) {
+                        Label("Cinema Environment", systemImage: "sparkles.tv")
+                    }
+                    .disabled(!isStreaming || isEnded)
+                    .help("Switch to system player to use the stream in Apple Environments")
+                    .gazeTooltipTarget(id: "cinema", in: tooltipNamespace, centers: $buttonCenters)
+                }
+
+                Toggle(isOn: desktop3DBinding) {
+                    Label("3D", systemImage: "view.3d")
+                }
+                .toggleStyle(.button)
+                .disabled(!canToggle3D)
+                .accessibilityLabel("SBS 3D")
+                .accessibilityValue(is3DEnabled ? "On" : "Off")
+                .help("Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings")
+                .gazeTooltipTarget(id: "sbs3d", in: tooltipNamespace, centers: $buttonCenters)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                        interactionNonce += 1
+                        suppress3DChange = true
+                        onShow3DSettings()
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            suppress3DChange = false
+                        }
+                    }
+                )
+
+                Button {
+                    settings.mouseInputMode = settings.mouseInputMode == .touchpad
+                        ? .touchscreenGCMouse
+                        : .touchpad
+                } label: {
+                    Label(
+                        "Touchpad Mode",
+                        systemImage: settings.mouseInputMode == .touchpad
+                            ? "cursorarrow.and.square.on.square.dashed"
+                            : "hand.tap.fill"
+                    )
+                }
+                .accessibilityLabel("Touchpad Mode")
+                .accessibilityValue(settings.mouseInputMode == .touchpad ? "On" : "Off")
+                .help("Switch input mode: Touch / Touchpad")
+                .gazeTooltipTarget(id: "touchpad", in: tooltipNamespace, centers: $buttonCenters)
+
+                Menu {
+                    ForEach(QuickAudioMode.allCases) { mode in
+                        Button {
+                            applyQuickAudio(mode)
+                        } label: {
+                            Label(
+                                mode.title,
+                                systemImage: mode == quickAudioMode ? "checkmark" : mode.symbol
+                            )
+                        }
+                    }
+                } label: {
+                    Label(quickAudioMode.title, systemImage: quickAudioMode.symbol)
+                }
+                .help("Spatial Audio applies live; Stereo and 7.1 apply on next stream")
+                .gazeTooltipTarget(id: "audio", in: tooltipNamespace, centers: $buttonCenters)
+
+                if settings.hdrEnabled {
+                    Button {
+                        showWindowPopover = false
+                        showHDRPopover.toggle()
+                    } label: {
+                        Text("HDR")
+                            .font(.caption.weight(.semibold))
+                            .fixedSize()
+                    }
+                    .accessibilityLabel("HDR")
+                    .help("Adjust HDR brightness, white point, and saturation")
+                    .gazeTooltipTarget(id: "hdr", in: tooltipNamespace, centers: $buttonCenters)
+                    .popover(isPresented: $showHDRPopover) {
+                        StreamHDRSettingsPopover(settings: settings)
+                    }
+                }
+
+                Divider().frame(height: 26)
+
+                Button(action: onToggleMute) {
+                    Image(systemName: volumeSymbol)
+                }
+                .help(muteTooltip)
+                .gazeTooltipTarget(id: "mute", in: tooltipNamespace, centers: $buttonCenters)
+
+                Slider(value: $volume, in: 0...1)
+                    .frame(width: 160)
+                    .accessibilityLabel("Stream Volume")
+
+                Divider().frame(height: 26)
+
+                Button(action: onOpenSettings) {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .help("Open stream settings")
+                .gazeTooltipTarget(id: "settings", in: tooltipNamespace, centers: $buttonCenters)
             }
-
-            Divider().frame(height: 26)
-
-            Button(action: onToggleMute) {
-                Image(systemName: volumeSymbol)
-            }
-            .help("Mute or unmute the stream. Other apps aren't affected.")
-
-            Slider(value: $volume, in: 0...1)
-                .frame(width: 160)
-                .accessibilityLabel("Stream Volume")
-
-            Divider().frame(height: 26)
-
-            Button(action: onOpenSettings) {
-                Label("Settings", systemImage: "gearshape")
-            }
-            .help("Open the stream settings window.")
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .padding(12)
+            .glassBackgroundEffect()
+            .controlBarGazeVisibility(
+                isActiveStream: isStreaming && !isEnded,
+                isInteracting: showWindowPopover || showHDRPopover,
+                interactionTrigger: interactionNonce
+            )
+            .padding(.top, ornamentGap)
+            .alignmentGuide(.controlBarTop) { $0[.top] }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .padding(12)
-        .glassBackgroundEffect()
-        .controlBarGazeVisibility(
-            isActiveStream: isStreaming && !isEnded,
-            isInteracting: showWindowPopover || showHDRPopover,
-            interactionTrigger: interactionNonce
-        )
+        .coordinateSpace(name: "StreamControlBarSpace")
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            barWidth = width
+        }
         .simultaneousGesture(
             TapGesture().onEnded {
                 interactionNonce += 1
@@ -455,7 +544,83 @@ private struct ControlBarGazeVisibilityModifier: ViewModifier {
     }
 }
 
+extension VerticalAlignment {
+    private enum ControlBarTopAnchor: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat {
+            context[.top]
+        }
+    }
+
+    static let controlBarTop = VerticalAlignment(ControlBarTopAnchor.self)
+}
+
+private struct GazeTooltipPill: View {
+    let text: LocalizedStringKey
+    let id: String
+    let namespace: Namespace.ID
+    let x: CGFloat
+    var showDelay: Double = 0.4
+
+    init(_ text: LocalizedStringKey, id: String, in namespace: Namespace.ID, x: CGFloat, showDelay: Double = 0.4) {
+        self.text = text
+        self.id = id
+        self.namespace = namespace
+        self.x = x
+        self.showDelay = showDelay
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.42), in: Capsule())
+            .glassBackgroundEffect(in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(.white.opacity(0.24), lineWidth: 0.75)
+            }
+            .hoverEffect(
+                in: HoverEffectGroup(id: id, in: namespace, behavior: .preservesGroup)
+            ) { effect, isActive, _ in
+                effect.animation(
+                    isActive
+                        ? .easeOut(duration: 0.16).delay(showDelay)
+                        : .easeOut(duration: 0.16).delay(0.25)
+                ) { content in
+                    content
+                        .opacity(isActive ? 1.0 : 0.0)
+                        .scaleEffect(isActive ? 1.0 : 0.94, anchor: .bottom)
+                }
+            }
+            .position(x: x, y: 20)
+    }
+}
+
 extension View {
+    func gazeTooltipTarget(
+        id: String,
+        in namespace: Namespace.ID,
+        centers: Binding<[String: CGFloat]>
+    ) -> some View {
+        self
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .named("StreamControlBarSpace")).midX
+            } action: { midX in
+                if abs((centers.wrappedValue[id] ?? -1) - midX) > 0.5 {
+                    centers.wrappedValue[id] = midX
+                }
+            }
+            .hoverEffect(
+                in: HoverEffectGroup(id: id, in: namespace, behavior: .activatesGroup)
+            ) { effect, _, _ in
+                effect
+            }
+    }
+
     func controlBarGazeVisibility(
         isActiveStream: Bool = true,
         isInteracting: Bool = false,

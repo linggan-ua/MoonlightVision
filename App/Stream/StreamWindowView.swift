@@ -59,7 +59,31 @@ struct StreamWindowView: View {
 
             // The picture is a RealityKit plane. With no opaque SwiftUI layer
             // behind it, the window's own background cannot fight with it.
-            if let texture = model.videoTexture, model.isStreaming {
+            if model.isLiveCinemaDockActive, model.isStreaming {
+                CinemaCompositorPlayerRepresentable(
+                    bridge: model.cinemaPixelBridge,
+                    width: max(model.streamWidth, 1280),
+                    height: max(model.streamHeight, 720),
+                    fps: max(settings.frameRate, 60),
+                    isHDR: model.cinemaIsHDR,
+                    is3D: model.videoMode == .sideBySide3D,
+                    isPackedSBS: model.hasPackedFrame,
+                    isSBSOnly: model.sbsOnly,
+                    isActive: model.cinemaHasVideoFrame && !isEnded,
+                    showsNativeControls: true,
+                    model: model,
+                    onDisconnect: onExit,
+                    onCollapseFromExpanded: {
+                        // Delay teardown slightly so AVKit finishes its .expanded -> .embedded
+                        // transition cleanly before SwiftUI unmounts AVPlayerViewController.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(150))
+                            model.setLiveCinemaDockActive(false)
+                        }
+                    }
+                )
+                .ignoresSafeArea()
+            } else if let texture = model.videoTexture, model.isStreaming {
                 StreamVideoSurface(
                     texture: texture,
                     mailbox: model.frameMailbox,
@@ -219,19 +243,15 @@ struct StreamTopOrnamentView: View {
 }
 
 struct StreamBottomOrnamentView: View {
-    @Environment(\.physicalMetrics) private var physicalMetrics
     let model: StreamSessionModel
     let onExit: () -> Void
     let onOpenSettings: () -> Void
     let onOpen3DSettings: () -> Void
     let onSetKeyboardVisible: (Bool) -> Void
+    var onEnterCinemaPlayer: (() -> Void)? = nil
 
     @State private var keyboardHintVisible = false
     @State private var keyboardHintTask: Task<Void, Never>?
-
-    private var ornamentGap: CGFloat {
-        physicalMetrics.convert(0.5, from: .centimeters)
-    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -253,11 +273,11 @@ struct StreamBottomOrnamentView: View {
                     onExit: onExit,
                     onOpenSettings: onOpenSettings,
                     onOpen3DSettings: onOpen3DSettings,
-                    onSetKeyboardVisible: onSetKeyboardVisible
+                    onSetKeyboardVisible: onSetKeyboardVisible,
+                    onEnterCinemaPlayer: onEnterCinemaPlayer
                 )
             }
         }
-        .padding(.top, ornamentGap)
         .onReceive(NotificationCenter.default.publisher(for: .streamKeyboardDidActivate)) { _ in
             showKeyboardHint()
         }
@@ -290,6 +310,7 @@ private struct StreamControlsView: View {
     let onOpenSettings: () -> Void
     let onOpen3DSettings: () -> Void
     let onSetKeyboardVisible: (Bool) -> Void
+    var onEnterCinemaPlayer: (() -> Void)? = nil
 
     @Bindable private var settings = StreamSettingsStore.shared
     @Bindable private var keyboardWindow = StreamKeyboardWindowState.shared
@@ -362,7 +383,8 @@ private struct StreamControlsView: View {
             onOpenSettings: onOpenSettings,
             onToggleMute: {
                 model.toggleMute()
-            }
+            },
+            onEnterCinemaPlayer: onEnterCinemaPlayer
         )
         .onAppear {
             showKeyboard = keyboardWindow.wantsKeyboard

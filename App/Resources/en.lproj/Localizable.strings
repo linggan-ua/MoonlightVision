@@ -263,19 +263,26 @@
 "Window Corner Radius" = "Window Corner Radius";
 "Screen Curvature" = "Screen Curvature";
 "Dim Surroundings" = "Dim Surroundings";
-"Dim the surrounding passthrough environment to boost HDR contrast." = "Dim the surrounding passthrough environment to boost HDR contrast.";
-"Darkens the room around the stream window to improve HDR contrast." = "Darkens the room around the stream window to improve HDR contrast.";
+"Dims the surrounding passthrough environment around the stream window." = "Dims the surrounding passthrough environment around the stream window.";
 "HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose)." = "HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose).";
 "Flat" = "Flat";
-"Adjust screen curvature and window corner radius." = "Adjust screen curvature and window corner radius.";
-"Adjust HDR brightness, white point, and saturation." = "Adjust HDR brightness, white point, and saturation.";
+"Adjust screen curvature and window corner radius" = "Adjust screen curvature and window corner radius";
+"Adjust HDR brightness, white point, and saturation" = "Adjust HDR brightness, white point, and saturation";
 "Experimental" = "Experimental";
-"Cinema Mode (HLS)" = "Cinema Mode (HLS)";
-"Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled." = "Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled.";
-"Buffering HLS stream…" = "Buffering HLS stream…";
-"Show or hide the virtual keyboard." = "Show or hide the virtual keyboard.";
-"Show or hide stream performance stats." = "Show or hide stream performance stats.";
-"Switch between screen touch and whole-screen touchpad." = "Switch between screen touch and whole-screen touchpad.";
+"Close stream window" = "Close stream window";
+"Disconnect (game keeps running on host)" = "Disconnect (game keeps running on host)";
+"Open virtual keyboard" = "Open virtual keyboard";
+"Close virtual keyboard" = "Close virtual keyboard";
+"Show stream performance stats" = "Show stream performance stats";
+"Hide stream performance stats" = "Hide stream performance stats";
+"Dim surroundings" = "Dim surroundings";
+"Restore surroundings brightness" = "Restore surroundings brightness";
+"Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings" = "Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings";
+"Switch input mode: Touch / Touchpad" = "Switch input mode: Touch / Touchpad";
+"Spatial Audio applies live; Stereo and 7.1 apply on next stream" = "Spatial Audio applies live; Stereo and 7.1 apply on next stream";
+"Mute stream" = "Mute stream";
+"Unmute stream" = "Unmute stream";
+"Open stream settings" = "Open stream settings";
 "Reconnect to the host." = "Reconnect to the host.";
 
 /* Changelog */
@@ -288,3 +295,15 @@
 "changelog.b1.base" = "First TestFlight beta: a native visionOS client with mDNS discovery, manual add, PIN pairing, Wake-on-LAN, and app list/cover caching.";
 "changelog.b1.video" = "H.264 / HEVC / AV1 hardware decoding, HDR10, SBS 3D, and real-time 2D→3D.";
 "changelog.b1.audio" = "Stereo / 5.1 / 7.1 and spatial audio; gamepad, keyboard, mouse capture, touchpad, gaze-pinch, and virtual keyboard.";
+
+"Cinema Environment" = "Cinema Environment";
+"Stream Controls" = "Stream Controls";
+"Picture" = "Picture";
+"HDR Picture" = "HDR Picture";
+"SDR Picture" = "SDR Picture";
+"Brightness" = "Brightness";
+"Contrast" = "Contrast";
+"Saturation" = "Saturation";
+"Switch to system player to use the stream in Apple Environments" = "Switch to system player to use the stream in Apple Environments";
+"Return to Window" = "Return to Window";
+"Return to the normal stream window without reconnecting." = "Return to the normal stream window without reconnecting.";

@@ -131,6 +131,10 @@ nonisolated final class Realtime3DConverter: @unchecked Sendable {
             reportLock.lock()
             storedReport = report
             reportLock.unlock()
+            // Preserve HDR10 PQ / BT.2020 / Rec.709 color attachments so AVPlayer
+            // and CoreVideo render stereoscopic eyes with accurate tone mapping.
+            CVBufferPropagateAttachments(source, left)
+            CVBufferPropagateAttachments(source, right)
             return settings.swapsEyes
                 ? Conversion(left: right, right: left, report: report)
                 : Conversion(left: left, right: right, report: report)

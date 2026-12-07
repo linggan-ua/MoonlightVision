@@ -428,7 +428,7 @@ struct SettingsView: View {
                     Slider(value: $settings.screenCurvature, in: 0...100, step: 1)
 
                     Toggle("Dim Surroundings", isOn: $settings.dimSurroundings)
-                    Text("Darkens the room around the stream window to improve HDR contrast.")
+                    Text("Dims the surrounding passthrough environment around the stream window.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } header: {
@@ -475,13 +475,6 @@ struct SettingsView: View {
                     Slider(value: $settings.mousePointerSpeed, in: 0.25...3.0, step: 0.05)
                     Toggle("Swap A/B and X/Y", isOn: $settings.swapABXY)
                     Toggle("Multiple Controllers", isOn: $settings.multiController)
-                }
-
-                Section("Experimental") {
-                    Toggle("Cinema Mode (HLS)", isOn: $settings.hlsCinemaMode)
-                    Text("Streams through a local HLS player so Apple's built-in Mount Hood and Theater environments can dock the screen. Adds ~1–2s buffering delay; curvature, custom HDR trims, 3D, and touch/mouse capture are disabled.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
 
                 Section("Diagnostics") {

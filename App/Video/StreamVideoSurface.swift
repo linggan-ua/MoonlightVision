@@ -1661,7 +1661,10 @@ final class CurvedModalAnchorViewController<Content: View, TopOrnament: View, Bo
             if self.hasBottomOrnament {
                 let bottomBuilder = self.bottomOrnamentBuilder
                 ornaments.append(
-                    UIHostingOrnament(sceneAnchor: .bottom, contentAlignment: .top) {
+                    UIHostingOrnament(
+                        sceneAnchor: .bottom,
+                        contentAlignment: Alignment(horizontal: .center, vertical: .controlBarTop)
+                    ) {
                         bottomBuilder()
                     }
                 )

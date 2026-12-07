@@ -11,6 +11,7 @@
 import SwiftUI
 
 struct Stereo3DSettingsView: View {
+    var showDebugDepthControls: Bool = true
     @Bindable private var settings = StreamSettingsStore.shared
     @ObservedObject private var realtime3D = Realtime3DSettingsStore.shared
 
@@ -99,9 +100,11 @@ struct Stereo3DSettingsView: View {
                 }
 
                 Toggle("Swap Eyes", isOn: $realtime3D.swapsEyes)
-                Toggle("Show Depth", isOn: $realtime3D.showsDepth)
-                if realtime3D.showsDepth {
-                    Toggle("Color Depth Map", isOn: $realtime3D.colorDepth)
+                if showDebugDepthControls {
+                    Toggle("Show Depth", isOn: $realtime3D.showsDepth)
+                    if realtime3D.showsDepth {
+                        Toggle("Color Depth Map", isOn: $realtime3D.colorDepth)
+                    }
                 }
                 Toggle("Packed SBS Input", isOn: $settings.packedSBSInput)
             } header: {

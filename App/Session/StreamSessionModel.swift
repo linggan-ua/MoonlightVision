@@ -47,11 +47,69 @@ final class StreamSessionModel {
     private let realtime3DActivation = Realtime3DActivationFlag()
     /// The decoder of the active stream, for live 3D toggles and stats.
     private(set) var activeDecoder: DrawableVideoDecoder?
-    /// Experimental HLS cinema pipeline state (native `AVPlayerViewController`
-    /// playback for Apple's system Mount Hood / Theater environments).
-    private(set) var isHLSCinemaMode = StreamSettingsStore.shared.hlsCinemaMode
-    private(set) var hlsStreamURL: URL?
-    private var activeHLSRenderer: HLSCinemaVideoRenderer?
+    /// Experimental cinema pipeline state (`AVPlayerViewController` +
+    /// `AVVideoCompositing` frame injection for Apple's Mount Hood / Thórsmörk
+    /// environments with real-time reflections and low latency).
+    ///
+    /// Live in-session switch from the normal stream window into the
+    /// `AVPlayerViewController` cinema player without reconnecting.
+    private(set) var isLiveCinemaDockActive = false
+    private(set) var cinemaHasVideoFrame = false
+    private(set) var cinemaIsHDR = false
+    let cinemaPixelBridge = CinemaPixelBufferBridge()
+
+    func syncCinemaPictureParams(isHDR: Bool? = nil) {
+        let hdr = isHDR ?? cinemaIsHDR
+        let settings = StreamSettingsStore.shared
+        cinemaPixelBridge.updateHDRParams(
+            CinemaHDRParams(
+                brightness: hdr ? settings.cinemaHDRBrightness : settings.cinemaSDRBrightness,
+                contrast: hdr ? settings.cinemaHDRContrast : settings.cinemaSDRContrast,
+                saturation: hdr ? settings.cinemaHDRSaturation : settings.cinemaSDRSaturation
+            ),
+            isHDR: hdr
+        )
+    }
+
+    func setLiveCinemaDockActive(_ active: Bool) {
+        guard isLiveCinemaDockActive != active else { return }
+        isLiveCinemaDockActive = active
+        if active {
+            cinemaHasVideoFrame = false
+            cinemaPixelBridge.clear()
+            // Always boot AVPlayer in 2D first so AVPlayerViewController starts
+            // and expands cleanly; once expanded, CinemaCompositorPlayerRepresentable
+            // switches to stereo 3D automatically if videoMode == .sideBySide3D.
+            cinemaPixelBridge.configureTargetFPS(
+                max(StreamSettingsStore.shared.frameRate, 60),
+                isStereo: false,
+                isHDR: cinemaIsHDR
+            )
+            syncCinemaPictureParams(isHDR: cinemaIsHDR)
+            activeDecoder?.setExternalPixelBufferHandler { [weak self, bridge = cinemaPixelBridge] frame, isHDR in
+                switch frame {
+                case .mono(let pixelBuffer):
+                    bridge.deposit(pixelBuffer)
+                case .stereo(let left, let right):
+                    bridge.depositStereo(left: left, right: right)
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, self.isLiveCinemaDockActive else { return }
+                    if self.cinemaIsHDR != isHDR {
+                        self.cinemaIsHDR = isHDR
+                        self.syncCinemaPictureParams(isHDR: isHDR)
+                    }
+                    if !self.cinemaHasVideoFrame {
+                        self.cinemaHasVideoFrame = true
+                    }
+                }
+            }
+        } else {
+            activeDecoder?.setExternalPixelBufferHandler(nil)
+            cinemaPixelBridge.clear()
+            cinemaHasVideoFrame = false
+        }
+    }
 
     /// 2D or side-by-side 3D presentation. Runtime-only, like the mature
     /// clients: each stream starts in 2D.
@@ -392,9 +450,12 @@ final class StreamSessionModel {
         frameMailbox.clear()
         videoTexture = nil
         videoTextureWidth = 0
+        activeDecoder?.setExternalPixelBufferHandler(nil)
         activeDecoder = nil
-        hlsStreamURL = nil
-        activeHLSRenderer = nil
+        isLiveCinemaDockActive = false
+        cinemaHasVideoFrame = false
+        cinemaIsHDR = false
+        cinemaPixelBridge.clear()
         StreamAudioRenderer.setExternalPCMHandler(nil)
         realtime3DActivation.isActive = false
 
@@ -508,22 +569,15 @@ final class StreamSessionModel {
 
         phase = .preparing
         connectionPoor = false
-        let hlsMode = StreamSettingsStore.shared.hlsCinemaMode
-        isHLSCinemaMode = hlsMode
-        hlsStreamURL = nil
-        activeHLSRenderer = nil
+        isLiveCinemaDockActive = false
+        cinemaHasVideoFrame = false
+        cinemaIsHDR = false
+        cinemaPixelBridge.clear()
         let config = makeConfiguration()
         activeConfig = config
-        if hlsMode {
-            HLSCinemaLog.write("[HLS] Session start \(config.width)x\(config.height)@\(config.frameRate) formats=0x\(String(config.supportedVideoFormats, radix: 16)) audioCfg=0x\(String(config.audioConfiguration, radix: 16))")
-            videoTexture = nil
-            videoTextureWidth = 0
-            realtime3DActivation.isActive = false
-        } else {
-            StreamAudioRenderer.setExternalPCMHandler(nil)
-            realtime3DActivation.isActive = isRealtime3DActive
-            prepareVideoTexture(for: config)
-        }
+        StreamAudioRenderer.setExternalPCMHandler(nil)
+        realtime3DActivation.isActive = isRealtime3DActive
+        prepareVideoTexture(for: config)
         setupInput(config: config)
         MVSetStreamVolume(Float(volume))
         MVSetStreamSpatialAudio(StreamSettingsStore.shared.spatialAudio)
@@ -610,15 +664,9 @@ final class StreamSessionModel {
         }
 
         connectionDelegate = delegate
-        let texture: TextureResource?
-        if hlsMode {
-            texture = nil
-        } else {
-            guard let prepared = videoTexture else {
-                finish(message: String(localized: "Could not start the stream."))
-                return
-            }
-            texture = prepared
+        guard let texture = videoTexture else {
+            finish(message: String(localized: "Could not start the stream."))
+            return
         }
         let hdr = StreamSettingsStore.shared.hdrEnabled
         let mipmappedOutput = StreamSettingsStore.shared.antiShimmerMipmaps
@@ -629,24 +677,6 @@ final class StreamSessionModel {
         guard let manager = StreamManager(
             config: config,
             rendererProvider: { [weak self] in
-                if hlsMode {
-                    let renderer = HLSCinemaVideoRenderer(callbacks: delegate) { [weak self] url in
-                        self?.hlsStreamURL = url
-                    }
-                    StreamAudioRenderer.setExternalPCMHandler { [weak renderer] samples, frames, sampleRate, channels in
-                        renderer?.appendAudioPCM(
-                            samples,
-                            frameCount: frames,
-                            sampleRate: sampleRate,
-                            channelCount: channels
-                        )
-                    }
-                    self?.activeHLSRenderer = renderer
-                    return renderer
-                }
-                guard let texture else {
-                    fatalError("Missing videoTexture for non-HLS stream")
-                }
                 let decoder = DrawableVideoDecoder(
                     texture: texture,
                     callbacks: delegate,
@@ -806,9 +836,8 @@ final class StreamSessionModel {
             }
             // AV1 Main10 is not advertised on visionOS: VTIsHardwareDecodeSupported
             // is per-codec, not per-profile, and the Vision Pro AV1 decoder was
-            // observed freezing on an HDR Main10 stream. Keep AV1 for SDR only,
-            // and skip AV1 in HLS Cinema Mode so AVAssetWriter passthrough uses HEVC/H.264.
-            if av1Supported, !settings.hlsCinemaMode {
+            // observed freezing on an HDR Main10 stream. Keep AV1 for SDR only.
+            if av1Supported {
                 formats |= Int32(VIDEO_FORMAT_AV1_MAIN8)
             }
         case .h264:
@@ -821,7 +850,7 @@ final class StreamSessionModel {
                 }
             }
         case .av1:
-            if av1Supported, !settings.hlsCinemaMode {
+            if av1Supported {
                 formats |= Int32(VIDEO_FORMAT_AV1_MAIN8)
             }
             // HEVC is a fallback when the host or client cannot do AV1.
@@ -868,21 +897,6 @@ final class StreamSessionModel {
     // MARK: - Input
 
     private func setupInput(config: StreamConfiguration) {
-        if isHLSCinemaMode {
-            // In HLS Cinema Mode, AVPlayerViewController owns transport & Environment UI,
-            // so avoid installing touch/mouse interception while keeping ControllerSupport active.
-            if controllerSupport == nil {
-                let delegate = StreamControllerDelegate()
-                delegate.onExitRequested = { [weak self] in
-                    Task { @MainActor in
-                        self?.stop()
-                    }
-                }
-                controllerDelegate = delegate
-                controllerSupport = ControllerSupport(config: config, delegate: delegate)
-            }
-            return
-        }
         if inputActive {
             // A restart keeps the same view and window, so the input stack is
             // still alive; only the stream geometry changed.
@@ -1082,9 +1096,12 @@ final class StreamSessionModel {
         connectionPoor = false
         showSBSConfirm = false
         realtime3DActivation.isActive = false
+        activeDecoder?.setExternalPixelBufferHandler(nil)
         activeDecoder = nil
-        hlsStreamURL = nil
-        activeHLSRenderer = nil
+        isLiveCinemaDockActive = false
+        cinemaHasVideoFrame = false
+        cinemaIsHDR = false
+        cinemaPixelBridge.clear()
         StreamAudioRenderer.setExternalPCMHandler(nil)
         frameMailbox.clear()
         videoTexture = nil

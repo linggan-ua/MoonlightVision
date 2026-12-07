@@ -282,8 +282,15 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
     var onHDRWhiteSample: ((Float) -> Void)?
     /// GPU submission is forbidden once the app is in the background. The
     /// decoder keeps its VideoToolbox session but drops frames until resumed.
+    enum ExternalDecodedFrame {
+        case mono(CVPixelBuffer)
+        case stereo(left: CVPixelBuffer, right: CVPixelBuffer)
+    }
+
     private let renderStateLock = NSLock()
     private var renderingPaused = false
+    private var externalPixelBufferHandler: ((ExternalDecodedFrame, Bool) -> Void)?
+    private var appliedExternalMode = false
 
     private var copyPipelineState: MTLRenderPipelineState?
     private var copyPipelineFormat: MTLPixelFormat?
@@ -378,6 +385,23 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         renderStateLock.unlock()
     }
 
+    /// Redirects decoded `IOSurface`-backed `CVPixelBuffer` frames (or on-device
+    /// real-time 2D→3D stereo eye pairs) to an external consumer (such as
+    /// `AVVideoCompositing` for Apple Environment cinema docking) and skips
+    /// Metal window submission while non-nil.
+    func setExternalPixelBufferHandler(_ handler: ((ExternalDecodedFrame, Bool) -> Void)?) {
+        renderStateLock.lock()
+        let hadHandler = externalPixelBufferHandler != nil
+        externalPixelBufferHandler = handler
+        let hasHandler = handler != nil
+        renderStateLock.unlock()
+        // If we are in an SDR stream, request an IDR so VideoToolbox switches
+        // cleanly between zero-copy NV12 (for AVPlayer) and 64RGBAHalf (for Metal).
+        if hadHandler != hasHandler, lastFormatIsHDR == false {
+            LiRequestIdrFrame()
+        }
+    }
+
     private var isRenderingPaused: Bool {
         renderStateLock.lock()
         defer { renderStateLock.unlock() }
@@ -394,8 +418,71 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
         presentationDuration: CMTime?
     ) {
         guard let imageBuffer = imageBuffer else { return }
-        // Never submit GPU work from the background; drop the frame.
-        guard !isRenderingPaused else { return }
+        renderStateLock.lock()
+        let paused = renderingPaused
+        let externalHandler = externalPixelBufferHandler
+        renderStateLock.unlock()
+        // Never submit GPU work or deliver frames from the background.
+        guard !paused else { return }
+        if let externalHandler {
+            noteFramePresented()
+            // Match renderFrame's exact PQ detection: check the buffer's own
+            // transfer attachment first, and only fall back to formatDesc when
+            // VideoToolbox omits the attachment. This accurately tracks host
+            // HDR on/off toggles even when 10-bit BT.2020 stays active in SDR.
+            var isHDR = false
+            if let tfVal = CVBufferGetAttachment(imageBuffer, kCVImageBufferTransferFunctionKey, nil)?.takeUnretainedValue(),
+               CFGetTypeID(tfVal) == CFStringGetTypeID() {
+                isHDR = CFEqual(tfVal as! CFString, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ)
+            } else if let fd = formatDesc,
+                      let tfAny = CMFormatDescriptionGetExtension(fd, extensionKey: kCMFormatDescriptionExtension_TransferFunction),
+                      CFGetTypeID(tfAny) == CFStringGetTypeID() {
+                isHDR = CFEqual(tfAny as! CFString, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ)
+            }
+            let realtimeSettings = realtime3DSettingsProvider?() ?? .disabled
+            let wantStereo = realtimeSettings.isEnabled && stereoOutputMultiplier == 2
+            if wantStereo {
+                // Non-blocking backpressure: if the previous 3D synthesis is
+                // still running, drop this callback rather than stalling the
+                // VideoToolbox output queue when entering AVPlayer in 3D mode.
+                guard renderFrameLock.try() else { return }
+                if !realtime3DConverterAttempted {
+                    realtime3DConverterAttempted = true
+                    realtime3DConverter = Realtime3DConverter()
+                }
+                let converter = realtime3DConverter
+                var conversion: Realtime3DConverter.Conversion?
+                if let converter {
+                    let nowSeconds = CMTimeGetSeconds(presentationTimeStamp)
+                    var isStill = false
+                    if let previous = lastPresentationTimeSeconds, nowSeconds.isFinite {
+                        let delta = nowSeconds - previous
+                        if delta == 0 {
+                            isStill = true
+                        } else if delta < 0 || delta > 1.0 {
+                            converter.reset()
+                        }
+                    }
+                    if nowSeconds.isFinite {
+                        lastPresentationTimeSeconds = nowSeconds
+                    }
+                    conversion = converter.convert(
+                        source: imageBuffer,
+                        settings: realtimeSettings,
+                        presentationTime: presentationTimeStamp,
+                        duration: presentationDuration ?? .invalid,
+                        isStill: isStill
+                    )
+                }
+                renderFrameLock.unlock()
+                if let conversion {
+                    externalHandler(.stereo(left: conversion.left, right: conversion.right), isHDR)
+                    return
+                }
+            }
+            externalHandler(.mono(imageBuffer), isHDR)
+            return
+        }
 
         // Back-pressure: drop the frame silently if 3 frames are already queued on the GPU.
         if inflightSemaphore.wait(timeout: .now()) != .success { return }
@@ -1519,12 +1606,21 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
                     ? 1
                     : (formatMatrix == "ITU_R_601_4" ? 2 : 0)
 
+                renderStateLock.lock()
+                let isExternalMode = externalPixelBufferHandler != nil
+                renderStateLock.unlock()
+
                 var attributes: [CFString: Any] = [
                     kCVPixelBufferMetalCompatibilityKey: true,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
                     kCVPixelBufferPoolMinimumBufferCountKey: 3
                 ]
                 if formatIsHDR {
                     attributes[kCVPixelBufferPixelFormatTypeKey] = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+                } else if isExternalMode {
+                    // Zero-copy hardware NV12 for AVPlayer SDR: avoids 64RGBAHalf
+                    // CoreImage conversion latency and keeps 120 Hz smooth.
+                    attributes[kCVPixelBufferPixelFormatTypeKey] = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 } else {
                     if (self.videoFormat & VIDEO_FORMAT_MASK_AV1) != 0 {
                         attributes[kCVPixelBufferPixelFormatTypeKey] = kCVPixelFormatType_Lossless_32BGRA
@@ -1547,6 +1643,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
                 // session unless the format really changed.
                 let formatUnchanged = session != nil
                     && appliedFormatIsHDR == formatIsHDR
+                    && appliedExternalMode == isExternalMode
                     && appliedFormatDesc.map { CMFormatDescriptionEqual($0, otherFormatDescription: formatDesc) } == true
 
                 if !formatUnchanged {
@@ -1575,6 +1672,7 @@ class DrawableVideoDecoder: NSObject, AnyVideoDecoderRenderer {
                     }
                     appliedFormatDesc = formatDesc
                     appliedFormatIsHDR = formatIsHDR
+                    appliedExternalMode = isExternalMode
                 }
 
             } else {

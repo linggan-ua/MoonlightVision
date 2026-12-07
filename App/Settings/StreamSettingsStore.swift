@@ -130,6 +130,12 @@ final class StreamSettingsStore {
     private static let hdrHeadroomKneeV2MigrationKey = "mv.hdrHeadroomKneeV2Migration"
     private static let hdrHeadroomScaleV3MigrationKey = "mv.hdrHeadroomScaleV3Migration"
     private static let hdrSaturationKey = "mv.hdrSaturation"
+    private static let cinemaHDRBrightnessKey = "mv.cinemaHDRBrightness"
+    private static let cinemaHDRContrastKey = "mv.cinemaHDRContrast"
+    private static let cinemaHDRSaturationKey = "mv.cinemaHDRSaturation"
+    private static let cinemaSDRBrightnessKey = "mv.cinemaSDRBrightness"
+    private static let cinemaSDRContrastKey = "mv.cinemaSDRContrast"
+    private static let cinemaSDRSaturationKey = "mv.cinemaSDRSaturation"
     private static let dimSurroundingsKey = "mv.dimSurroundings"
     private static let stereoSBSKey = "mv.stereoSBS"
     private static let packedSBSInputKey = "mv.packedSBSInput"
@@ -137,7 +143,6 @@ final class StreamSettingsStore {
     private static let windowCornerRadiusKey = "mv.windowCornerRadius"
     private static let antiShimmerKey = "mv.antiShimmerMipmaps"
     private static let screenCurvatureKey = "mv.screenCurvature"
-    private static let hlsCinemaModeKey = "mv.hlsCinemaMode"
 
     private let dataManager = DataManager()
     private var isLoading = false
@@ -254,7 +259,26 @@ final class StreamSettingsStore {
             UserDefaults.standard.set(hdrSaturation, forKey: Self.hdrSaturationKey)
         }
     }
-    /// Dim surrounding passthrough environment around the stream window to boost HDR contrast.
+    /// Persisted picture trims for the system AVPlayer (separate for HDR and SDR).
+    var cinemaHDRBrightness: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaHDRBrightness, forKey: Self.cinemaHDRBrightnessKey) }
+    }
+    var cinemaHDRContrast: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaHDRContrast, forKey: Self.cinemaHDRContrastKey) }
+    }
+    var cinemaHDRSaturation: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaHDRSaturation, forKey: Self.cinemaHDRSaturationKey) }
+    }
+    var cinemaSDRBrightness: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaSDRBrightness, forKey: Self.cinemaSDRBrightnessKey) }
+    }
+    var cinemaSDRContrast: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaSDRContrast, forKey: Self.cinemaSDRContrastKey) }
+    }
+    var cinemaSDRSaturation: Double = 1.0 {
+        didSet { UserDefaults.standard.set(cinemaSDRSaturation, forKey: Self.cinemaSDRSaturationKey) }
+    }
+    /// Dim surrounding passthrough environment around the stream window.
     var dimSurroundings: Bool = false {
         didSet {
             UserDefaults.standard.set(dimSurroundings, forKey: Self.dimSurroundingsKey)
@@ -320,15 +344,6 @@ final class StreamSettingsStore {
     var antiShimmerMipmaps: Bool = false {
         didSet {
             UserDefaults.standard.set(antiShimmerMipmaps, forKey: Self.antiShimmerKey)
-        }
-    }
-    /// Experimental: packages incoming video/audio into a local HLS (fMP4) stream
-    /// played via `AVPlayerViewController` so the screen can dock into Apple's
-    /// system environments (Mount Hood / Theater). Adds buffering latency and
-    /// bypasses curvature, custom HDR trims, 3D, and on-screen pointer input.
-    var hlsCinemaMode: Bool = false {
-        didSet {
-            UserDefaults.standard.set(hlsCinemaMode, forKey: Self.hlsCinemaModeKey)
         }
     }
     /// Curvature of the video plane as a percentage of a 90° wrap. 0 keeps the
@@ -428,6 +443,24 @@ final class StreamSettingsStore {
                 1.15
             )
         }
+        if UserDefaults.standard.object(forKey: Self.cinemaHDRBrightnessKey) != nil {
+            cinemaHDRBrightness = min(max(UserDefaults.standard.double(forKey: Self.cinemaHDRBrightnessKey), 0.5), 2.5)
+        }
+        if UserDefaults.standard.object(forKey: Self.cinemaHDRContrastKey) != nil {
+            cinemaHDRContrast = min(max(UserDefaults.standard.double(forKey: Self.cinemaHDRContrastKey), 0.5), 2.0)
+        }
+        if UserDefaults.standard.object(forKey: Self.cinemaHDRSaturationKey) != nil {
+            cinemaHDRSaturation = min(max(UserDefaults.standard.double(forKey: Self.cinemaHDRSaturationKey), 0.5), 2.0)
+        }
+        if UserDefaults.standard.object(forKey: Self.cinemaSDRBrightnessKey) != nil {
+            cinemaSDRBrightness = min(max(UserDefaults.standard.double(forKey: Self.cinemaSDRBrightnessKey), 0.5), 2.5)
+        }
+        if UserDefaults.standard.object(forKey: Self.cinemaSDRContrastKey) != nil {
+            cinemaSDRContrast = min(max(UserDefaults.standard.double(forKey: Self.cinemaSDRContrastKey), 0.5), 2.0)
+        }
+        if UserDefaults.standard.object(forKey: Self.cinemaSDRSaturationKey) != nil {
+            cinemaSDRSaturation = min(max(UserDefaults.standard.double(forKey: Self.cinemaSDRSaturationKey), 0.5), 2.0)
+        }
         dimSurroundings = UserDefaults.standard.bool(forKey: Self.dimSurroundingsKey)
         stereoSBS = UserDefaults.standard.bool(forKey: Self.stereoSBSKey)
         packedSBSInput = UserDefaults.standard.bool(forKey: Self.packedSBSInputKey)
@@ -437,7 +470,6 @@ final class StreamSettingsStore {
         }
         antiShimmerMipmaps = UserDefaults.standard.bool(forKey: Self.antiShimmerKey)
         screenCurvature = UserDefaults.standard.double(forKey: Self.screenCurvatureKey)
-        hlsCinemaMode = UserDefaults.standard.bool(forKey: Self.hlsCinemaModeKey)
     }
 
     func reset() {
@@ -495,7 +527,6 @@ final class StreamSettingsStore {
         windowCornerRadius = WindowDefault.cornerRadius
         antiShimmerMipmaps = false
         screenCurvature = WindowDefault.screenCurvature
-        hlsCinemaMode = false
     }
 
     private func apply(_ legacy: LegacyStored) {

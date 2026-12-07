@@ -20,7 +20,6 @@ struct StreamRestartSettings: Equatable {
     var optimizeGameSettings: Bool
     var playAudioOnPC: Bool
     var multiController: Bool
-    var hlsCinemaMode: Bool
 
     @MainActor
     init(_ settings: StreamSettingsStore = .shared) {
@@ -34,6 +33,5 @@ struct StreamRestartSettings: Equatable {
         optimizeGameSettings = settings.optimizeGameSettings
         playAudioOnPC = settings.playAudioOnPC
         multiController = settings.multiController
-        hlsCinemaMode = settings.hlsCinemaMode
     }
 }

@@ -1345,7 +1345,7 @@
 				CODE_SIGN_ENTITLEMENTS = MoonlightVision.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = SPWK26VR22;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1400,7 +1400,7 @@
 				CODE_SIGN_ENTITLEMENTS = MoonlightVision.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = SPWK26VR22;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",

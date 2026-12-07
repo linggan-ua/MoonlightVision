@@ -116,6 +116,10 @@ struct StreamControlBar: View {
         volume == 0 ? "Unmute stream" : "Mute stream"
     }
 
+    private var inputModeLabel: LocalizedStringKey {
+        settings.mouseInputMode == .touchpad ? "Touchpad Mode" : "Touch Mode"
+    }
+
     private func tooltipX(for id: String) -> CGFloat {
         let center = buttonCenters[id] ?? (barWidth * 0.5)
         guard barWidth > 220 else { return center }
@@ -137,7 +141,7 @@ struct StreamControlBar: View {
                     GazeTooltipPill("Switch to system player to use the stream in Apple Environments", id: "cinema", in: tooltipNamespace, x: tooltipX(for: "cinema"))
                 }
                 GazeTooltipPill("Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings", id: "sbs3d", in: tooltipNamespace, x: tooltipX(for: "sbs3d"))
-                GazeTooltipPill("Switch input mode: Touch / Touchpad", id: "touchpad", in: tooltipNamespace, x: tooltipX(for: "touchpad"))
+                GazeTooltipPill(inputModeLabel, id: "touchpad", in: tooltipNamespace, x: tooltipX(for: "touchpad"))
                 GazeTooltipPill("Spatial Audio applies live; Stereo and 7.1 apply on next stream", id: "audio", in: tooltipNamespace, x: tooltipX(for: "audio"))
                 if settings.hdrEnabled {
                     GazeTooltipPill("Adjust HDR brightness, white point, and saturation", id: "hdr", in: tooltipNamespace, x: tooltipX(for: "hdr"))
@@ -192,7 +196,7 @@ struct StreamControlBar: View {
 
                 if let onEnterCinemaPlayer {
                     Button(action: onEnterCinemaPlayer) {
-                        Label("Cinema Environment", systemImage: "sparkles.tv")
+                        Label("Apple Environment", systemImage: "sparkles.tv")
                     }
                     .disabled(!isStreaming || isEnded)
                     .help("Switch to system player to use the stream in Apple Environments")
@@ -226,15 +230,15 @@ struct StreamControlBar: View {
                         : .touchpad
                 } label: {
                     Label(
-                        "Touchpad Mode",
+                        inputModeLabel,
                         systemImage: settings.mouseInputMode == .touchpad
                             ? "cursorarrow.and.square.on.square.dashed"
                             : "hand.tap.fill"
                     )
                 }
-                .accessibilityLabel("Touchpad Mode")
+                .accessibilityLabel(inputModeLabel)
                 .accessibilityValue(settings.mouseInputMode == .touchpad ? "On" : "Off")
-                .help("Switch input mode: Touch / Touchpad")
+                .help(inputModeLabel)
                 .gazeTooltipTarget(id: "touchpad", in: tooltipNamespace, centers: $buttonCenters)
 
                 Menu {

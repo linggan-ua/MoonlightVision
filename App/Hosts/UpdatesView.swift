@@ -21,6 +21,13 @@ struct UpdatesView: View {
 
     private let entries: [Entry] = [
         Entry(
+            id: "0.1.0-3",
+            version: "Version 0.1.0 (Build 3) · 2026-12-07",
+            bullets: [
+                Bullet(id: "cinema", text: "changelog.b3.cinema"),
+            ]
+        ),
+        Entry(
             id: "0.1.0-2",
             version: "Version 0.1.0 (Build 2) · 2026-12-06",
             bullets: [

@@ -278,7 +278,7 @@
 "Dim surroundings" = "Dim surroundings";
 "Restore surroundings brightness" = "Restore surroundings brightness";
 "Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings" = "Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings";
-"Switch input mode: Touch / Touchpad" = "Switch input mode: Touch / Touchpad";
+"Touch Mode" = "Touch Mode";
 "Spatial Audio applies live; Stereo and 7.1 apply on next stream" = "Spatial Audio applies live; Stereo and 7.1 apply on next stream";
 "Mute stream" = "Mute stream";
 "Unmute stream" = "Unmute stream";
@@ -287,6 +287,7 @@
 
 /* Changelog */
 "Changelog" = "Changelog";
+"changelog.b3.cinema" = "Cinema mode rebuilt: a new Apple Environment button in the control bar switches the live stream to the system player and expands it automatically, docking into Apple environments such as Mount Hood and Thórsmörk with animated lake reflections. No more HLS buffering; the latency issue is resolved.";
 "changelog.b2.hls" = "New HLS Cinema Mode (experimental): dock the stream in system viewing environments such as the Mount Hood lake.\nNote: about 1–3 seconds of latency; curved screen, 3D, HDR fine-tuning, and touch/mouse capture are unavailable in this mode.";
 "changelog.b2.curved" = "Curved screen and atmosphere: deeper curvature, smoother transitions, and adjustable window corner radius; added Dim Surroundings.";
 "changelog.b2.hdr" = "HDR picture overhaul: more accurate colors and brighter highlights, still enabled automatically by the host; added an HDR quick panel to the control bar.";
@@ -296,7 +297,7 @@
 "changelog.b1.video" = "H.264 / HEVC / AV1 hardware decoding, HDR10, SBS 3D, and real-time 2D→3D.";
 "changelog.b1.audio" = "Stereo / 5.1 / 7.1 and spatial audio; gamepad, keyboard, mouse capture, touchpad, gaze-pinch, and virtual keyboard.";
 
-"Cinema Environment" = "Cinema Environment";
+"Apple Environment" = "Apple Environment";
 "Stream Controls" = "Stream Controls";
 "Picture" = "Picture";
 "HDR Picture" = "HDR Picture";

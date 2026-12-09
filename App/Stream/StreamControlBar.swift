@@ -7,6 +7,14 @@
 
 import SwiftUI
 
+/// Active inline popover panel when `StreamControlBar` runs inside an
+/// `ImmersiveSpace` (where SwiftUI `.popover` / `Menu` cannot spawn windows).
+enum ImmersiveControlPanel: Equatable {
+    case window
+    case hdr
+    case audio
+}
+
 /// The stream's controls. Lives in a visionOS ornament below the window so it
 /// never covers the picture.
 struct StreamControlBar: View {
@@ -23,6 +31,11 @@ struct StreamControlBar: View {
     let onOpenSettings: () -> Void
     let onToggleMute: () -> Void
     var onEnterCinemaPlayer: (() -> Void)? = nil
+    var isImmersiveScreenActive: Bool = false
+    var onToggleImmersiveScreen: (() -> Void)? = nil
+    var immersivePanel: Binding<ImmersiveControlPanel?>? = nil
+    var isSBSConfirmVisible: Bool = false
+    var revealNonce: Int = 0
 
     @Environment(\.physicalMetrics) private var physicalMetrics
     @Bindable private var settings = StreamSettingsStore.shared
@@ -116,6 +129,12 @@ struct StreamControlBar: View {
         volume == 0 ? "Unmute stream" : "Mute stream"
     }
 
+    private var immersiveScreenTooltip: LocalizedStringKey {
+        isImmersiveScreenActive
+            ? "Return to normal stream window"
+            : "Immersive Space Mode"
+    }
+
     private var inputModeLabel: LocalizedStringKey {
         settings.mouseInputMode == .touchpad ? "Touchpad Mode" : "Touch Mode"
     }
@@ -139,6 +158,9 @@ struct StreamControlBar: View {
                 GazeTooltipPill("Adjust screen curvature and window corner radius", id: "window", in: tooltipNamespace, x: tooltipX(for: "window"))
                 if onEnterCinemaPlayer != nil {
                     GazeTooltipPill("Switch to system player to use the stream in Apple Environments", id: "cinema", in: tooltipNamespace, x: tooltipX(for: "cinema"))
+                }
+                if onToggleImmersiveScreen != nil {
+                    GazeTooltipPill(immersiveScreenTooltip, id: "immersive", in: tooltipNamespace, x: tooltipX(for: "immersive"))
                 }
                 GazeTooltipPill("Enable real-time 2D-to-3D or switch to SBS mode, long-press for 3D settings", id: "sbs3d", in: tooltipNamespace, x: tooltipX(for: "sbs3d"))
                 GazeTooltipPill(inputModeLabel, id: "touchpad", in: tooltipNamespace, x: tooltipX(for: "touchpad"))
@@ -183,14 +205,21 @@ struct StreamControlBar: View {
                 .gazeTooltipTarget(id: "dim", in: tooltipNamespace, centers: $buttonCenters)
 
                 Button {
-                    showHDRPopover = false
-                    showWindowPopover.toggle()
+                    if let immersivePanel {
+                        immersivePanel.wrappedValue = immersivePanel.wrappedValue == .window ? nil : .window
+                    } else {
+                        showHDRPopover = false
+                        showWindowPopover.toggle()
+                    }
                 } label: {
                     Label("Window", systemImage: "rectangle.roundedtop")
                 }
                 .help("Adjust screen curvature and window corner radius")
                 .gazeTooltipTarget(id: "window", in: tooltipNamespace, centers: $buttonCenters)
-                .popover(isPresented: $showWindowPopover) {
+                .popover(isPresented: Binding(
+                    get: { !isImmersiveScreenActive && showWindowPopover },
+                    set: { if !isImmersiveScreenActive { showWindowPopover = $0 } }
+                )) {
                     StreamWindowSettingsPopover(settings: settings)
                 }
 
@@ -201,6 +230,18 @@ struct StreamControlBar: View {
                     .disabled(!isStreaming || isEnded)
                     .help("Switch to system player to use the stream in Apple Environments")
                     .gazeTooltipTarget(id: "cinema", in: tooltipNamespace, centers: $buttonCenters)
+                }
+
+                if let onToggleImmersiveScreen {
+                    Button(action: onToggleImmersiveScreen) {
+                        Label(
+                            isImmersiveScreenActive ? "Return to Window" : "Immersive Space Mode",
+                            systemImage: isImmersiveScreenActive ? "vision.pro.fill" : "vision.pro"
+                        )
+                    }
+                    .disabled(!isStreaming || isEnded)
+                    .help(immersiveScreenTooltip)
+                    .gazeTooltipTarget(id: "immersive", in: tooltipNamespace, centers: $buttonCenters)
                 }
 
                 Toggle(isOn: desktop3DBinding) {
@@ -241,27 +282,41 @@ struct StreamControlBar: View {
                 .help(inputModeLabel)
                 .gazeTooltipTarget(id: "touchpad", in: tooltipNamespace, centers: $buttonCenters)
 
-                Menu {
-                    ForEach(QuickAudioMode.allCases) { mode in
-                        Button {
-                            applyQuickAudio(mode)
-                        } label: {
-                            Label(
-                                mode.title,
-                                systemImage: mode == quickAudioMode ? "checkmark" : mode.symbol
-                            )
-                        }
+                if let immersivePanel {
+                    Button {
+                        immersivePanel.wrappedValue = immersivePanel.wrappedValue == .audio ? nil : .audio
+                    } label: {
+                        Label(quickAudioMode.title, systemImage: quickAudioMode.symbol)
                     }
-                } label: {
-                    Label(quickAudioMode.title, systemImage: quickAudioMode.symbol)
+                    .help("Spatial Audio applies live; Stereo and 7.1 apply on next stream")
+                    .gazeTooltipTarget(id: "audio", in: tooltipNamespace, centers: $buttonCenters)
+                } else {
+                    Menu {
+                        ForEach(QuickAudioMode.allCases) { mode in
+                            Button {
+                                applyQuickAudio(mode)
+                            } label: {
+                                Label(
+                                    mode.title,
+                                    systemImage: mode == quickAudioMode ? "checkmark" : mode.symbol
+                                )
+                            }
+                        }
+                    } label: {
+                        Label(quickAudioMode.title, systemImage: quickAudioMode.symbol)
+                    }
+                    .help("Spatial Audio applies live; Stereo and 7.1 apply on next stream")
+                    .gazeTooltipTarget(id: "audio", in: tooltipNamespace, centers: $buttonCenters)
                 }
-                .help("Spatial Audio applies live; Stereo and 7.1 apply on next stream")
-                .gazeTooltipTarget(id: "audio", in: tooltipNamespace, centers: $buttonCenters)
 
                 if settings.hdrEnabled {
                     Button {
-                        showWindowPopover = false
-                        showHDRPopover.toggle()
+                        if let immersivePanel {
+                            immersivePanel.wrappedValue = immersivePanel.wrappedValue == .hdr ? nil : .hdr
+                        } else {
+                            showWindowPopover = false
+                            showHDRPopover.toggle()
+                        }
                     } label: {
                         Text("HDR")
                             .font(.caption.weight(.semibold))
@@ -270,7 +325,10 @@ struct StreamControlBar: View {
                     .accessibilityLabel("HDR")
                     .help("Adjust HDR brightness, white point, and saturation")
                     .gazeTooltipTarget(id: "hdr", in: tooltipNamespace, centers: $buttonCenters)
-                    .popover(isPresented: $showHDRPopover) {
+                    .popover(isPresented: Binding(
+                        get: { !isImmersiveScreenActive && showHDRPopover },
+                        set: { if !isImmersiveScreenActive { showHDRPopover = $0 } }
+                    )) {
                         StreamHDRSettingsPopover(settings: settings)
                     }
                 }
@@ -297,14 +355,17 @@ struct StreamControlBar: View {
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .padding(12)
-            .glassBackgroundEffect()
+            .padding(.horizontal, isImmersiveScreenActive ? 16 : 12)
+            .padding(.vertical, 12)
+            .glassBackgroundEffect(in: Capsule())
             .controlBarGazeVisibility(
                 isActiveStream: isStreaming && !isEnded,
-                isInteracting: showWindowPopover || showHDRPopover,
-                interactionTrigger: interactionNonce
+                isInteracting: showWindowPopover || showHDRPopover || immersivePanel?.wrappedValue != nil || isSBSConfirmVisible,
+                interactionTrigger: interactionNonce &+ revealNonce,
+                dimmedOpacity: settings.autoHideControls ? 0.0 : 0.25,
+                idleDelaySeconds: settings.autoHideControls ? settings.autoHideControlsDelay : 5.0
             )
-            .padding(.top, ornamentGap)
+            .padding(.top, isImmersiveScreenActive ? 0 : ornamentGap)
             .alignmentGuide(.controlBarTop) { $0[.top] }
         }
         .coordinateSpace(name: "StreamControlBarSpace")
@@ -356,7 +417,7 @@ struct StreamControlBar: View {
     }
 }
 
-private struct StreamWindowSettingsPopover: View {
+struct StreamWindowSettingsPopover: View {
     @Bindable var settings: StreamSettingsStore
 
     var body: some View {
@@ -391,7 +452,7 @@ private struct StreamWindowSettingsPopover: View {
     }
 }
 
-private struct StreamHDRSettingsPopover: View {
+struct StreamHDRSettingsPopover: View {
     @Bindable var settings: StreamSettingsStore
 
     var body: some View {
@@ -439,6 +500,118 @@ private struct StreamHDRSettingsPopover: View {
         .padding(20)
         .frame(width: 380)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Standalone frosted-glass panel rendered in its own RealityKit `Attachment`
+/// below the top immersive capsule bar, protruding forward in Z so the curved
+/// screen never clips it and the top capsule bar never shifts.
+struct ImmersiveControlPanelView: View {
+    @Binding var activePanel: ImmersiveControlPanel?
+    @Bindable private var settings = StreamSettingsStore.shared
+
+    private var currentAudioMode: (title: String, symbol: String, id: String) {
+        if settings.audioMode == .surround71 || settings.audioMode == .surround51 {
+            return (String(localized: "7.1 Surround"), "speaker.wave.3.fill", "surround")
+        }
+        if settings.spatialAudio {
+            if settings.spatialAudioFollowsScreen {
+                return (String(localized: "Spatial Audio (Window)"), "person.spatialaudio.fill", "spatialWindow")
+            }
+            return (String(localized: "Spatial Audio (Fixed)"), "person.spatialaudio.fill", "spatialFixed")
+        }
+        return (String(localized: "Stereo"), "headphones", "stereo")
+    }
+
+    var body: some View {
+        Group {
+            if let panel = activePanel {
+                ZStack(alignment: .topTrailing) {
+                    panelBody(panel)
+                    Button {
+                        activePanel = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(12)
+                }
+                .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            } else {
+                Color.clear.frame(width: 1, height: 1)
+            }
+        }
+        .onChange(of: settings.hdrEnabled) { _, enabled in
+            if !enabled, activePanel == .hdr {
+                activePanel = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func panelBody(_ panel: ImmersiveControlPanel) -> some View {
+        switch panel {
+        case .window:
+            StreamWindowSettingsPopover(settings: settings)
+        case .hdr:
+            StreamHDRSettingsPopover(settings: settings)
+        case .audio:
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Audio Mode", systemImage: currentAudioMode.symbol)
+                    .font(.headline)
+                audioButton(title: String(localized: "Stereo"), symbol: "headphones", id: "stereo") {
+                    settings.audioMode = .stereo
+                    settings.spatialAudio = false
+                    MVSetStreamSpatialAudio(false)
+                }
+                audioButton(title: String(localized: "Spatial Audio (Fixed)"), symbol: "person.spatialaudio.fill", id: "spatialFixed") {
+                    settings.audioMode = .stereo
+                    settings.spatialAudio = true
+                    settings.spatialAudioFollowsScreen = false
+                    MVSetStreamSpatialAudio(true)
+                }
+                audioButton(title: String(localized: "Spatial Audio (Window)"), symbol: "person.spatialaudio.fill", id: "spatialWindow") {
+                    settings.audioMode = .stereo
+                    settings.spatialAudio = true
+                    settings.spatialAudioFollowsScreen = true
+                    MVSetStreamSpatialAudio(true)
+                }
+                audioButton(title: String(localized: "7.1 Surround"), symbol: "speaker.wave.3.fill", id: "surround") {
+                    settings.audioMode = .surround71
+                    settings.spatialAudio = false
+                    MVSetStreamSpatialAudio(false)
+                }
+            }
+            .labelStyle(.titleAndIcon)
+            .padding(20)
+            .frame(width: 280)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func audioButton(
+        title: String,
+        symbol: String,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action()
+            activePanel = nil
+        } label: {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                if currentAudioMode.id == id {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
     }
 }
 
@@ -527,6 +700,12 @@ private struct ControlBarGazeVisibilityModifier: ViewModifier {
             .onChange(of: interactionTrigger) { _, _ in
                 scheduleIdleDimIfNeeded()
             }
+            .onChange(of: dimmedOpacity) { _, _ in
+                scheduleIdleDimIfNeeded()
+            }
+            .onChange(of: idleDelaySeconds) { _, _ in
+                scheduleIdleDimIfNeeded()
+            }
     }
 
     private func scheduleIdleDimIfNeeded() {
@@ -538,12 +717,14 @@ private struct ControlBarGazeVisibilityModifier: ViewModifier {
             }
         }
         guard isActiveStream, !isInteracting else { return }
+        // Hold `.active` just long enough for the fade-in to commit, then hand
+        // control back to the render-server hover effect so gazing at the bar
+        // keeps it visible indefinitely and looking away starts the exact
+        // `idleDelaySeconds` countdown.
         idleTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(idleDelaySeconds))
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, isActiveStream, !isInteracting else { return }
-            withAnimation(.easeInOut(duration: 0.6)) {
-                isIdleDimmed = true
-            }
+            isIdleDimmed = true
         }
     }
 }

@@ -73,6 +73,13 @@ struct StreamVideoSurface: View {
         return Float(aspect)
     }
 
+    /// Width ÷ height of the picture as displayed (16:9 for 32:9 Full-SBS in 3D,
+    /// or native stream aspect otherwise).
+    private var displayedAspect: Double {
+        guard screenAspect > 0 else { return 16.0 / 9.0 }
+        return 1.0 / Double(screenAspect)
+    }
+
     private var depthPlacement: StreamVideoPlaneMesh.DepthPlacement {
         surfaceSnappingInfo.isSnapped ? .forward : .recessed
     }
@@ -88,15 +95,14 @@ struct StreamVideoSurface: View {
 
         GeometryReader3D { proxy in
             let containerSize = CGSize(width: proxy.size.width, height: proxy.size.height)
-            let fitSize = Self.calculateVideoSize(containerSize: containerSize, width: streamWidth, height: streamHeight)
+            let fitSize = Self.calculateVideoSize(containerSize: containerSize, aspect: displayedAspect)
 
             ZStack {
                 RealityView { content, attachments in
                     let containerExtents = content.convert(proxy.frame(in: .local), from: .local, to: .scene).extents
                     let physicalWidth = Self.physicalFitWidth(
                         containerExtents: containerExtents,
-                        streamWidth: streamWidth,
-                        streamHeight: streamHeight
+                        aspect: Float(displayedAspect)
                     )
                     setupRealityView(
                         content: content,
@@ -118,8 +124,7 @@ struct StreamVideoSurface: View {
                     let containerExtents = content.convert(proxy.frame(in: .local), from: .local, to: .scene).extents
                     let physicalWidth = Self.physicalFitWidth(
                         containerExtents: containerExtents,
-                        streamWidth: streamWidth,
-                        streamHeight: streamHeight
+                        aspect: Float(displayedAspect)
                     )
                     updateRealityView(
                         attachments: attachments,
@@ -320,7 +325,8 @@ struct StreamVideoSurface: View {
         if let card = attachments.entity(for: "sbsConfirm") {
             entity.addChild(card)
             let centerPoint = StreamVideoPlaneMesh.surfacePoint(u: 0.5, v: 0.5, geometry: geometry)
-            card.position = [centerPoint.x, centerPoint.y, centerPoint.z + StreamVideoSurfaceRuntime.confirmCardDepth]
+            let cardZ = max(0, centerPoint.z) + StreamVideoSurfaceRuntime.confirmCardDepth
+            card.position = [0, 0, cardZ]
             runtime.confirmCard = card
         }
 
@@ -363,38 +369,35 @@ struct StreamVideoSurface: View {
 
     private static func physicalFitWidth(
         containerExtents: SIMD3<Float>,
-        streamWidth: Int,
-        streamHeight: Int
+        aspect: Float
     ) -> Float {
         guard containerExtents.x > 0.01,
               containerExtents.y > 0.01,
-              streamWidth > 0,
-              streamHeight > 0 else { return 0 }
-        let streamAspect = Float(streamWidth) / Float(streamHeight)
+              aspect.isFinite,
+              aspect > 0 else { return 0 }
         let containerAspect = containerExtents.x / containerExtents.y
-        if containerAspect > streamAspect {
-            return containerExtents.y * streamAspect
+        if containerAspect > aspect {
+            return containerExtents.y * aspect
         }
         return containerExtents.x
     }
 
-    /// Aspect-fit rect for the full host frame, exactly like the reference
-    /// window: its width anchors the plane's scale.
+    /// Aspect-fit rect for the displayed picture (single-eye aspect in packed
+    /// SBS 3D, or full stream aspect otherwise): its width anchors the plane's scale.
     private static func calculateVideoSize(
         containerSize: CGSize,
-        width: Int,
-        height: Int
+        aspect: Double
     ) -> CGSize {
-        guard width > 0, height > 0 else { return .zero }
-        let streamAspect = CGFloat(width) / CGFloat(height)
-        let containerAspect = containerSize.width / containerSize.height
+        guard aspect.isFinite, aspect > 0 else { return .zero }
+        let displayAspect = CGFloat(aspect)
+        let containerAspect = containerSize.width / max(containerSize.height, 1)
 
-        if containerAspect > streamAspect {
+        if containerAspect > displayAspect {
             let height = containerSize.height
-            return CGSize(width: height * streamAspect, height: height)
+            return CGSize(width: height * displayAspect, height: height)
         } else {
             let width = containerSize.width
-            return CGSize(width: width, height: width / streamAspect)
+            return CGSize(width: width, height: width / displayAspect)
         }
     }
 
@@ -1261,7 +1264,11 @@ final class StreamVideoSurfaceRuntime {
         }
         if let geometry = planeGeometry {
             let centerPoint = StreamVideoPlaneMesh.surfacePoint(u: 0.5, v: 0.5, geometry: geometry)
-            let desiredPosition = SIMD3<Float>(centerPoint.x, centerPoint.y, centerPoint.z + Self.confirmCardDepth)
+            // Keep the 3D confirmation card on the flat window/toolbar plane (z = 0)
+            // rather than recessing into a curved screen's concave center where its
+            // left/right edges can clip behind the curved mesh.
+            let cardZ = max(0, centerPoint.z) + Self.confirmCardDepth
+            let desiredPosition = SIMD3<Float>(0, 0, cardZ)
             if simd_distance(confirmCard.position, desiredPosition) > 0.0005 {
                 confirmCard.position = desiredPosition
             }

@@ -49,11 +49,11 @@ enum StreamPictureGeometry {
         width: Int,
         height: Int,
         mode: VideoMode,
-        assumePacked: Bool = false
+        assumePacked: Bool? = nil
     ) -> Double {
         guard width > 0, height > 0 else { return 9.0 / 16.0 }
-        if mode == .sideBySide3D,
-           assumePacked || isSideBySideFrame(width: width, height: height) {
+        let isPacked = assumePacked ?? isSideBySideFrame(width: width, height: height)
+        if mode == .sideBySide3D, isPacked {
             return Double(height) / (Double(width) / 2)
         }
         return Double(height) / Double(width)

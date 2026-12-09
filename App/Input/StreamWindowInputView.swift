@@ -87,6 +87,18 @@ final class StreamWindowInputView: UIView {
         touchpad.suppressRestoreTap = value
     }
 
+    func suppressNextTouchpadTap() {
+        touchpad.suppressNextTap()
+    }
+
+    func handleSpatialTouchpadEvent(
+        id: SpatialEventCollection.Event.ID,
+        phase: SpatialEventCollection.Event.Phase,
+        normalizedUV: SIMD2<Float>
+    ) {
+        touchpad.handleSpatialEvent(id: id, phase: phase, normalizedUV: normalizedUV)
+    }
+
     /// Fires whenever the view settles into a window. The controller event
     /// interaction has to be registered against a view that actually has one,
     /// otherwise visionOS never routes mouse/gamepad events to it.
@@ -97,6 +109,14 @@ final class StreamWindowInputView: UIView {
     var onAttachedToWindow: (() -> Void)?
     /// Set by the session when its controller interaction still needs binding.
     var needsInteractionAttach = false
+    private(set) var wantsPointerLock = false
+    var onPointerLockChanged: ((Bool) -> Void)?
+
+    func setPointerLocked(_ locked: Bool) {
+        guard wantsPointerLock != locked else { return }
+        wantsPointerLock = locked
+        onPointerLockChanged?(locked)
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -315,6 +335,10 @@ struct StreamWindowInputViewRepresentable: UIViewControllerRepresentable {
 final class StreamWindowInputViewController: UIViewController {
     private var streamView: StreamWindowInputView
 
+    override var prefersPointerLocked: Bool {
+        streamView.wantsPointerLock
+    }
+
     init(inputView: StreamWindowInputView) {
         self.streamView = inputView
         super.init(nibName: nil, bundle: nil)
@@ -346,6 +370,10 @@ final class StreamWindowInputViewController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if streamView.superview !== view {
+            installStreamView()
+            NSLog("[Stream] input view re-attached to window on viewDidAppear")
+        }
         NSLog(
             "[Stream] input controller didAppear view=%@ window=%@",
             mvLogPointer(streamView), mvLogPointer(streamView.window)
@@ -353,18 +381,26 @@ final class StreamWindowInputViewController: UIViewController {
     }
 
     /// Hosts a different input view, e.g. after a stream restart created a new
-    /// session. The old view leaves the hierarchy so its interactions die with
-    /// it and the new one can attach to the window.
+    /// session, or re-attaches the shared input view if another scene (such as
+    /// Immersive Mode) reparented it while this window was closed.
     func replaceInputView(with newView: StreamWindowInputView) {
         NSLog(
-            "[Stream] replaceInputView old=%@ new=%@ loaded=%d",
-            mvLogPointer(streamView), mvLogPointer(newView), isViewLoaded ? 1 : 0
+            "[Stream] replaceInputView old=%@ new=%@ loaded=%d sameSuperview=%d",
+            mvLogPointer(streamView), mvLogPointer(newView), isViewLoaded ? 1 : 0,
+            (isViewLoaded && streamView.superview === view) ? 1 : 0
         )
-        guard newView !== streamView else { return }
+        if newView === streamView {
+            if isViewLoaded, streamView.superview !== view {
+                installStreamView()
+                NSLog("[Stream] input view re-attached after scene handoff")
+            }
+            return
+        }
         guard isViewLoaded else {
             streamView = newView
             return
         }
+        streamView.onPointerLockChanged = nil
         streamView.removeFromSuperview()
         streamView = newView
         installStreamView()
@@ -372,6 +408,9 @@ final class StreamWindowInputViewController: UIViewController {
     }
 
     private func installStreamView() {
+        streamView.onPointerLockChanged = { [weak self] _ in
+            self?.setNeedsUpdateOfPrefersPointerLocked()
+        }
         streamView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(streamView)
         NSLayoutConstraint.activate([
@@ -380,5 +419,6 @@ final class StreamWindowInputViewController: UIViewController {
             streamView.topAnchor.constraint(equalTo: view.topAnchor),
             streamView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+        setNeedsUpdateOfPrefersPointerLocked()
     }
 }

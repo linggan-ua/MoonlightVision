@@ -107,6 +107,20 @@ enum AudioMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum ControlBarPosition: String, CaseIterable, Identifiable {
+    case top
+    case bottom
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .top: return String(localized: "Top")
+        case .bottom: return String(localized: "Bottom")
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class StreamSettingsStore {
@@ -116,6 +130,7 @@ final class StreamSettingsStore {
     private static let migratedKey = "mv.settingsMigratedToCoreData"
     private static let audioModeKey = "mv.audioMode"
     private static let spatialAudioKey = "mv.spatialAudio"
+    private static let spatialAudioFollowsScreenKey = "mv.spatialAudioFollowsScreen"
     private static let mouseInputModeKey = "mv.mouseInputMode"
     private static let legacyTouchpadModeKey = "mv.touchpadMode"
     private static let hideChromeDuringMouseKey = "mv.hideChromeDuringMouseInput"
@@ -137,12 +152,19 @@ final class StreamSettingsStore {
     private static let cinemaSDRContrastKey = "mv.cinemaSDRContrast"
     private static let cinemaSDRSaturationKey = "mv.cinemaSDRSaturation"
     private static let dimSurroundingsKey = "mv.dimSurroundings"
+    private static let autoHideControlsKey = "mv.autoHideControls"
+    private static let autoHideControlsDelayKey = "mv.autoHideControlsDelay"
+    private static let controlBarPositionKey = "mv.controlBarPosition"
     private static let stereoSBSKey = "mv.stereoSBS"
     private static let packedSBSInputKey = "mv.packedSBSInput"
     private static let sbsOnlyKey = "mv.sbsOnly"
     private static let windowCornerRadiusKey = "mv.windowCornerRadius"
     private static let antiShimmerKey = "mv.antiShimmerMipmaps"
     private static let screenCurvatureKey = "mv.screenCurvature"
+    private static let immersiveScreenWidthKey = "mv.immersiveScreenWidth"
+    private static let immersiveScreenPosXKey = "mv.immersiveScreenPosX"
+    private static let immersiveScreenPosYKey = "mv.immersiveScreenPosY"
+    private static let immersiveScreenPosZKey = "mv.immersiveScreenPosZ"
 
     private let dataManager = DataManager()
     private var isLoading = false
@@ -162,6 +184,11 @@ final class StreamSettingsStore {
     enum WindowDefault {
         static let cornerRadius = 1.2
         static let screenCurvature = 0.0
+        static let autoHideControlsDelay = 5.0
+        static let immersiveScreenWidth = 3.4
+        static let immersiveScreenPosX = 0.0
+        static let immersiveScreenPosY = 1.45
+        static let immersiveScreenPosZ = -2.4
     }
 
     static func screenCurvatureDescription(for percent: Double) -> String {
@@ -206,9 +233,10 @@ final class StreamSettingsStore {
             UserDefaults.standard.set(hideChromeDuringMouseInput, forKey: Self.hideChromeDuringMouseKey)
         }
     }
-    /// When the mouse has hidden the controls, make the first gaze tap only
-    /// restore them instead of also sending a touch to the host.
-    var suppressRestoreTap: Bool = false {
+    /// When the controls are hidden (by mouse capture or auto-hide), make the
+    /// first gaze tap only release capture / restore controls instead of also
+    /// sending a touch to the host.
+    var suppressRestoreTap: Bool = true {
         didSet {
             UserDefaults.standard.set(suppressRestoreTap, forKey: Self.suppressRestoreTapKey)
         }
@@ -284,6 +312,25 @@ final class StreamSettingsStore {
             UserDefaults.standard.set(dimSurroundings, forKey: Self.dimSurroundingsKey)
         }
     }
+    /// Automatically hide the stream control bar after inactivity; tap the
+    /// screen to reveal it again.
+    var autoHideControls: Bool = false {
+        didSet {
+            UserDefaults.standard.set(autoHideControls, forKey: Self.autoHideControlsKey)
+        }
+    }
+    /// Delay in seconds before the stream control bar auto-hides.
+    var autoHideControlsDelay: Double = WindowDefault.autoHideControlsDelay {
+        didSet {
+            UserDefaults.standard.set(autoHideControlsDelay, forKey: Self.autoHideControlsDelayKey)
+        }
+    }
+    /// Placement of the stream control bar (top or bottom of the screen).
+    var controlBarPosition: ControlBarPosition = .top {
+        didSet {
+            UserDefaults.standard.set(controlBarPosition.rawValue, forKey: Self.controlBarPositionKey)
+        }
+    }
     var showStats: Bool = true {
         didSet { save() }
     }
@@ -303,6 +350,12 @@ final class StreamSettingsStore {
         didSet { save() }
     }
     var spatialAudio: Bool = false {
+        didSet { save() }
+    }
+    /// When Spatial Audio is enabled in Immersive Mode, `true` anchors the
+    /// soundstage to the curved 3D screen entity (RealityKit SpatialAudioComponent),
+    /// while `false` uses AVAudioSession's fixed head-tracked soundstage.
+    var spatialAudioFollowsScreen: Bool = true {
         didSet { save() }
     }
     /// Present the stream through the window's side-by-side stereo plane.
@@ -351,6 +404,28 @@ final class StreamSettingsStore {
     var screenCurvature: Double = WindowDefault.screenCurvature {
         didSet {
             UserDefaults.standard.set(screenCurvature, forKey: Self.screenCurvatureKey)
+        }
+    }
+    /// Physical arc width (meters) of the unbounded immersive curved screen.
+    var immersiveScreenWidth: Double = WindowDefault.immersiveScreenWidth {
+        didSet {
+            UserDefaults.standard.set(immersiveScreenWidth, forKey: Self.immersiveScreenWidthKey)
+        }
+    }
+    /// Saved 3D position (meters) of the immersive screen rig.
+    var immersiveScreenPosX: Double = WindowDefault.immersiveScreenPosX {
+        didSet {
+            UserDefaults.standard.set(immersiveScreenPosX, forKey: Self.immersiveScreenPosXKey)
+        }
+    }
+    var immersiveScreenPosY: Double = WindowDefault.immersiveScreenPosY {
+        didSet {
+            UserDefaults.standard.set(immersiveScreenPosY, forKey: Self.immersiveScreenPosYKey)
+        }
+    }
+    var immersiveScreenPosZ: Double = WindowDefault.immersiveScreenPosZ {
+        didSet {
+            UserDefaults.standard.set(immersiveScreenPosZ, forKey: Self.immersiveScreenPosZKey)
         }
     }
 
@@ -403,7 +478,7 @@ final class StreamSettingsStore {
                 : .touchscreenGCMouse
         }
         hideChromeDuringMouseInput = UserDefaults.standard.object(forKey: Self.hideChromeDuringMouseKey) as? Bool ?? true
-        suppressRestoreTap = UserDefaults.standard.bool(forKey: Self.suppressRestoreTapKey)
+        suppressRestoreTap = UserDefaults.standard.object(forKey: Self.suppressRestoreTapKey) as? Bool ?? true
         invertScroll = UserDefaults.standard.bool(forKey: Self.invertScrollKey)
         if UserDefaults.standard.object(forKey: Self.mousePointerSpeedKey) != nil {
             mousePointerSpeed = UserDefaults.standard.double(forKey: Self.mousePointerSpeedKey)
@@ -462,6 +537,13 @@ final class StreamSettingsStore {
             cinemaSDRSaturation = min(max(UserDefaults.standard.double(forKey: Self.cinemaSDRSaturationKey), 0.5), 2.0)
         }
         dimSurroundings = UserDefaults.standard.bool(forKey: Self.dimSurroundingsKey)
+        autoHideControls = UserDefaults.standard.bool(forKey: Self.autoHideControlsKey)
+        if UserDefaults.standard.object(forKey: Self.autoHideControlsDelayKey) != nil {
+            autoHideControlsDelay = min(
+                max(UserDefaults.standard.double(forKey: Self.autoHideControlsDelayKey), 1.0),
+                30.0
+            )
+        }
         stereoSBS = UserDefaults.standard.bool(forKey: Self.stereoSBSKey)
         packedSBSInput = UserDefaults.standard.bool(forKey: Self.packedSBSInputKey)
         sbsOnly = UserDefaults.standard.bool(forKey: Self.sbsOnlyKey)
@@ -470,6 +552,27 @@ final class StreamSettingsStore {
         }
         antiShimmerMipmaps = UserDefaults.standard.bool(forKey: Self.antiShimmerKey)
         screenCurvature = UserDefaults.standard.double(forKey: Self.screenCurvatureKey)
+        if let rawPos = UserDefaults.standard.string(forKey: Self.controlBarPositionKey),
+           let pos = ControlBarPosition(rawValue: rawPos) {
+            controlBarPosition = pos
+        } else {
+            controlBarPosition = .top
+        }
+        if UserDefaults.standard.object(forKey: Self.immersiveScreenWidthKey) != nil {
+            immersiveScreenWidth = min(
+                max(UserDefaults.standard.double(forKey: Self.immersiveScreenWidthKey), 0.5),
+                14.0
+            )
+        }
+        if UserDefaults.standard.object(forKey: Self.immersiveScreenPosXKey) != nil {
+            immersiveScreenPosX = UserDefaults.standard.double(forKey: Self.immersiveScreenPosXKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.immersiveScreenPosYKey) != nil {
+            immersiveScreenPosY = UserDefaults.standard.double(forKey: Self.immersiveScreenPosYKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.immersiveScreenPosZKey) != nil {
+            immersiveScreenPosZ = UserDefaults.standard.double(forKey: Self.immersiveScreenPosZKey)
+        }
     }
 
     func reset() {
@@ -505,7 +608,7 @@ final class StreamSettingsStore {
         mouseMode = .relative
         mouseInputMode = .touchscreenGCMouse
         hideChromeDuringMouseInput = true
-        suppressRestoreTap = false
+        suppressRestoreTap = true
         invertScroll = false
         mousePointerSpeed = 1.0
         showLocalCursor = false
@@ -514,6 +617,9 @@ final class StreamSettingsStore {
         hdrSdrWhiteNits = HDRDefault.sdrWhiteNits
         hdrSaturation = HDRDefault.saturation
         dimSurroundings = false
+        autoHideControls = false
+        autoHideControlsDelay = WindowDefault.autoHideControlsDelay
+        controlBarPosition = .top
         showStats = true
         framePacing = true
         optimizeGameSettings = true
@@ -521,12 +627,17 @@ final class StreamSettingsStore {
         swapABXY = false
         multiController = false
         spatialAudio = false
+        spatialAudioFollowsScreen = true
         stereoSBS = false
         packedSBSInput = false
         sbsOnly = false
         windowCornerRadius = WindowDefault.cornerRadius
         antiShimmerMipmaps = false
         screenCurvature = WindowDefault.screenCurvature
+        immersiveScreenWidth = WindowDefault.immersiveScreenWidth
+        immersiveScreenPosX = WindowDefault.immersiveScreenPosX
+        immersiveScreenPosY = WindowDefault.immersiveScreenPosY
+        immersiveScreenPosZ = WindowDefault.immersiveScreenPosZ
     }
 
     private func apply(_ legacy: LegacyStored) {
@@ -573,6 +684,11 @@ final class StreamSettingsStore {
         multiController = official.multiController
         audioMode = AudioMode(rawValue: UserDefaults.standard.string(forKey: Self.audioModeKey) ?? "") ?? .auto
         spatialAudio = UserDefaults.standard.bool(forKey: Self.spatialAudioKey)
+        if UserDefaults.standard.object(forKey: Self.spatialAudioFollowsScreenKey) != nil {
+            spatialAudioFollowsScreen = UserDefaults.standard.bool(forKey: Self.spatialAudioFollowsScreenKey)
+        } else {
+            spatialAudioFollowsScreen = true
+        }
     }
 
     // MARK: - Saving
@@ -599,6 +715,7 @@ final class StreamSettingsStore {
         )
         UserDefaults.standard.set(audioMode.rawValue, forKey: Self.audioModeKey)
         UserDefaults.standard.set(spatialAudio, forKey: Self.spatialAudioKey)
+        UserDefaults.standard.set(spatialAudioFollowsScreen, forKey: Self.spatialAudioFollowsScreenKey)
     }
 
     private static func audioConfigValue(for mode: AudioMode) -> Int {

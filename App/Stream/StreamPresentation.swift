@@ -17,6 +17,10 @@ final class StreamPresentation {
 
     private(set) var session: StreamSessionModel?
 
+    /// True while the active stream is presented in the unbounded mixed-reality
+    /// `ImmersiveSpace` instead of the regular 2D stream window.
+    var isImmersiveModeActive = false
+
     /// Set when the standalone settings window closed with changes that only
     /// take effect on reconnect. The stream window watches this and offers the
     /// restart, since the settings window itself is gone by then.
@@ -44,12 +48,14 @@ final class StreamPresentation {
                 return false
             }
         }
+        isImmersiveModeActive = false
         session = StreamSessionModel(host: host, app: app)
         return true
     }
 
     /// Stops and clears the active session. Safe to call more than once.
     func close() {
+        isImmersiveModeActive = false
         let active = session
         session = nil
         active?.stop()

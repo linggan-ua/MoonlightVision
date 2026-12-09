@@ -184,8 +184,13 @@ struct VirtualKeyboardView: View {
                 arrowCluster
             }
         }
-        .padding(12)
-        .glassBackgroundEffect(displayMode: showsGlassBackground ? .always : .never)
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+        .padding(.bottom, 22)
+        .glassBackgroundEffect(
+            in: RoundedRectangle(cornerRadius: 28, style: .continuous),
+            displayMode: showsGlassBackground ? .always : .never
+        )
         .onChange(of: isActive) { _, active in
             if !active {
                 textFocused = false

@@ -23,7 +23,7 @@ struct StreamKeyboardWindowView: View {
     /// Natural size of the keyboard at its 46-point key unit. The whole view
     /// is scaled to fit, so keys and row spacing shrink together and can never
     /// overlap at small window sizes.
-    private static let designSize = CGSize(width: 774, height: 349)
+    private static let designSize = CGSize(width: 786, height: 361)
 
     var body: some View {
         GeometryReader { proxy in

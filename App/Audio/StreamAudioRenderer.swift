@@ -51,11 +51,20 @@ public final class StreamAudioRenderer: NSObject {
     public typealias ExternalPCMHandler = @Sendable (UnsafePointer<Float>, Int, Int, Int) -> Void
     private static let externalPCMLock = NSLock()
     private nonisolated(unsafe) static var externalPCMHandler: ExternalPCMHandler?
+    private nonisolated(unsafe) static weak var activeRenderer: StreamAudioRenderer?
 
     static func setExternalPCMHandler(_ handler: ExternalPCMHandler?) {
         externalPCMLock.lock()
         externalPCMHandler = handler
+        let renderer = activeRenderer
         externalPCMLock.unlock()
+
+        guard let renderer else { return }
+        if handler != nil {
+            renderer.ring.setSuspended(true)
+        } else {
+            renderer.resumeAfterExternalPCMHandler()
+        }
     }
 
     private static func currentExternalPCMHandler() -> ExternalPCMHandler? {
@@ -105,6 +114,10 @@ public final class StreamAudioRenderer: NSObject {
             decoder = nil
             return nil
         }
+
+        Self.externalPCMLock.lock()
+        Self.activeRenderer = self
+        Self.externalPCMLock.unlock()
     }
 
     deinit {
@@ -231,6 +244,21 @@ public final class StreamAudioRenderer: NSObject {
             guard let self else { return }
             self.volume = clamped
             self.engine?.mainMixerNode.outputVolume = clamped
+        }
+    }
+
+    private func resumeAfterExternalPCMHandler() {
+        engineQueue.async { [weak self] in
+            guard let self, self.isRunning, !self.isStopped else { return }
+            guard Self.currentExternalPCMHandler() == nil else { return }
+            self.ring.setSuspended(false)
+            if self.engine == nil {
+                self.buildEngine()
+            } else {
+                self.activateSession()
+                self.engine?.mainMixerNode.outputVolume = self.volume
+                self.startEngine(reason: "externalHandlerCleared")
+            }
         }
     }
 

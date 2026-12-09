@@ -108,6 +108,7 @@ final class StreamSessionModel {
             activeDecoder?.setExternalPixelBufferHandler(nil)
             cinemaPixelBridge.clear()
             cinemaHasVideoFrame = false
+            revealControlBar()
         }
     }
 
@@ -178,6 +179,7 @@ final class StreamSessionModel {
     private(set) var isRestarting = false
     private(set) var hidesStreamChrome = false
     private(set) var isMouseCaptured = false
+    private(set) var controlBarRevealNonce = 0
     private var gameControllerInteraction: GCEventInteraction?
     private var controllerSupport: ControllerSupport?
     private var controllerDelegate: StreamControllerDelegate?
@@ -250,15 +252,16 @@ final class StreamSessionModel {
         hasPackedFrame || sbsOnly
     }
 
-    /// The host frame really holds two eyes side by side. Only this changes the
-    /// window's aspect: "SBS Only" merely picks how the frame is displayed, so
-    /// turning it on for a normal 16:9 stream must not reshape the window into
-    /// a portrait one.
+    /// The host frame holds two full-aspect eyes side by side (e.g. 32:9 Full-SBS).
+    /// Only active when the user chooses "SBS Only" or enables "Packed SBS Input"
+    /// on a 3:1+ wide stream, so a normal 2D 32:9 ultrawide desktop can still use
+    /// real-time 2D→3D at its native 32:9 aspect ratio.
     var hasPackedFrame: Bool {
-        StreamPictureGeometry.isPackedStream(
+        guard StreamSettingsStore.shared.packedSBSInput || sbsOnly else { return false }
+        return StreamPictureGeometry.isPackedStream(
             width: streamWidth,
             height: streamHeight,
-            allowWide: StreamSettingsStore.shared.packedSBSInput
+            allowWide: true
         )
     }
 
@@ -276,10 +279,11 @@ final class StreamSessionModel {
         let hostWidth = max(width, 1)
         let hostHeight = max(height, 1)
         let isSBS = videoMode == .sideBySide3D
+            && (StreamSettingsStore.shared.packedSBSInput || sbsOnly)
             && StreamPictureGeometry.isPackedStream(
                 width: Int(hostWidth),
                 height: Int(hostHeight),
-                allowWide: StreamSettingsStore.shared.packedSBSInput
+                allowWide: true
             )
         return StreamInputSize(
             hostWidth: hostWidth,
@@ -953,7 +957,7 @@ final class StreamSessionModel {
         touchInput.updateStreamSize(size)
         inputView.directTouchDelegate = touchInput
         inputView.onDirectTouchBegan = { [weak self] in
-            self?.exitMouseCapture()
+            self?.handleScreenTouchBegan()
         }
 
         let settings = StreamSettingsStore.shared
@@ -1002,14 +1006,31 @@ final class StreamSessionModel {
         NSLog("[Stream] mouse captured=%d chrome hidden=%d", captured ? 1 : 0, shouldHide ? 1 : 0)
     }
 
+    /// Handles a direct gaze/finger touch on the stream surface: releases mouse
+    /// capture and pulses the control bar visible when auto-hide is enabled.
+    func handleScreenTouchBegan() {
+        if mouseStrategy?.isCaptured ?? false {
+            exitMouseCapture()
+        }
+        if StreamSettingsStore.shared.autoHideControls {
+            revealControlBar()
+        }
+    }
+
     /// Releases mouse capture when the user gaze-taps the picture, and keeps
     /// that contact from also clicking the host.
     func exitMouseCapture() {
         guard let strategy = mouseStrategy, strategy.isCaptured else { return }
         if StreamSettingsStore.shared.suppressRestoreTap {
             touchInput.suppressNextContact()
+            inputView.suppressNextTouchpadTap()
         }
         strategy.setCaptured(false)
+    }
+
+    /// Pulses the control bar visible (resetting the gaze-linked auto-hide delay).
+    func revealControlBar() {
+        controlBarRevealNonce &+= 1
     }
 
     /// Routes a 3D curved-mesh spatial pinch contact directly to the host.
@@ -1018,10 +1039,14 @@ final class StreamSessionModel {
         phase: SpatialEventCollection.Event.Phase,
         normalizedUV: SIMD2<Float>
     ) {
-        if phase == .active, isMouseCaptured {
-            exitMouseCapture()
+        if phase == .active {
+            handleScreenTouchBegan()
         }
-        touchInput.handleSpatialEvent(id: id, phase: phase, normalizedUV: normalizedUV)
+        if StreamSettingsStore.shared.mouseInputMode == .touchpad {
+            inputView.handleSpatialTouchpadEvent(id: id, phase: phase, normalizedUV: normalizedUV)
+        } else {
+            touchInput.handleSpatialEvent(id: id, phase: phase, normalizedUV: normalizedUV)
+        }
     }
 
     /// Enters mouse capture when a pointer click hits the curved 3D collider.

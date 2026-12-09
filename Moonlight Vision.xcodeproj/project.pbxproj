@@ -61,7 +61,6 @@
 		66E1F72E945569BC290C6E3B /* VideoToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BBFBC213172FECF6229296C /* VideoToolbox.framework */; };
 		6921C3B710DEBCFB735035E4 /* RtspParser.c in Sources */ = {isa = PBXBuildFile; fileRef = 080BCAA7B457E9135D89596C /* RtspParser.c */; };
 		6C95A9FD0B8FD621B51D2680 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09EF8B1CAA0B1C1B928649F2 /* HostListView.swift */; };
-		A7B8C9D0E1F2000100000002 /* UpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B8C9D0E1F2000100000001 /* UpdatesView.swift */; };
 		6DC66583039391A677584698 /* Stereo3DSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58969D420897AF62A3146745 /* Stereo3DSettingsView.swift */; };
 		6F682483D7D2D0648F76FB64 /* PlatformCrypto.c in Sources */ = {isa = PBXBuildFile; fileRef = 36BCF42C3FD84A1EC8F92DE2 /* PlatformCrypto.c */; };
 		73C4156BE6CDE5E20AA00402 /* Connection.c in Sources */ = {isa = PBXBuildFile; fileRef = 22EDC52483C8B877C4E9BAE1 /* Connection.c */; };
@@ -100,11 +99,16 @@
 		998183C1E2A5AF30C60C44AF /* list.c in Sources */ = {isa = PBXBuildFile; fileRef = 62B3C6D705E20CB651AC365C /* list.c */; };
 		9A5171EEC79B8013EB7ECEAF /* HttpRequest.m in Sources */ = {isa = PBXBuildFile; fileRef = 3464A82DC27F8678657D1EC5 /* HttpRequest.m */; };
 		9B141029724BBD9E9177534E /* RtpVideoQueue.c in Sources */ = {isa = PBXBuildFile; fileRef = 6BE7C2EFCA0BAF2474081507 /* RtpVideoQueue.c */; };
+		A1B2C3D4E5F6000100000002 /* StreamSampleBufferPacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100000001 /* StreamSampleBufferPacker.swift */; };
+		A1B2C3D4E5F6000200000002 /* HLSCinemaPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000200000001 /* HLSCinemaPipeline.swift */; };
+		A1B2C3D4E5F6000300000002 /* HLSCinemaStreamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000300000001 /* HLSCinemaStreamView.swift */; };
+		A1B2C3D4E5F6000400000002 /* StreamImmersiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000400000001 /* StreamImmersiveView.swift */; };
 		A257D42CAC4BB9E75263F80D /* SimpleStun.c in Sources */ = {isa = PBXBuildFile; fileRef = 5082E40AC2E7122C4CAB24AA /* SimpleStun.c */; };
 		A3289ED5B26E59620CEB94DB /* Platform.c in Sources */ = {isa = PBXBuildFile; fileRef = 7910D697DCEE910347286415 /* Platform.c */; };
 		A33A15B148811EB22CAD8D0C /* DepthAnythingV2SmallF16P6.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = D644B170AC831D779517D2CE /* DepthAnythingV2SmallF16P6.mlpackage */; };
 		A4EA35D89AAF45CF489D9455 /* StreamRestartSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B387521D6AEAAFD7EAC96B82 /* StreamRestartSettings.swift */; };
 		A5883BC123E0777F5DBF45D8 /* CVMetalHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54752E8CE8D854F8A79E19D /* CVMetalHelpers.swift */; };
+		A7B8C9D0E1F2000100000002 /* UpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B8C9D0E1F2000100000001 /* UpdatesView.swift */; };
 		A9AEB6DBF052F75B2B6FFE52 /* VideoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8699152E0A8A576C5C8D36 /* VideoMode.swift */; };
 		A9B378E30AE7D5674B922FF7 /* AbsoluteTouchHandler.m in Sources */ = {isa = PBXBuildFile; fileRef = E6E961791C4085011E0882BA /* AbsoluteTouchHandler.m */; };
 		AACE67B096E345A54A2F4929 /* InputStream.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A482E1B2225BFDD46747D14 /* InputStream.c */; };
@@ -139,9 +143,6 @@
 		CE5D58F2F47D90C456059D9E /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3F350301A40955714471923B /* CoreVideo.framework */; };
 		D030321135DC3574372F70B3 /* Shaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = 8BBCA92E1D5C3B43AC852295 /* Shaders.metal */; };
 		D3119348E076DD480CA6FA10 /* StreamWindowRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33624756A697C5F2B36EA07A /* StreamWindowRootView.swift */; };
-		A1B2C3D4E5F6000100000002 /* StreamSampleBufferPacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100000001 /* StreamSampleBufferPacker.swift */; };
-		A1B2C3D4E5F6000200000002 /* HLSCinemaPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000200000001 /* HLSCinemaPipeline.swift */; };
-		A1B2C3D4E5F6000300000002 /* HLSCinemaStreamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000300000001 /* HLSCinemaStreamView.swift */; };
 		D467D9959D313115C261CC2D /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5CB5E46CF7409C5092769B9E /* MetalKit.framework */; };
 		D5712CDADD86407CF07DF96B /* StreamControlBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87EFCD98C322D06FF2CE3240 /* StreamControlBar.swift */; };
 		D706DF8109525DA9C2FB98C8 /* StreamKeyboardInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E27C04747167D6809986846 /* StreamKeyboardInput.swift */; };
@@ -203,7 +204,6 @@
 		08531E504CB31B77EDF38FFB /* TemporarySettings.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TemporarySettings.m; sourceTree = "<group>"; };
 		0913C96B10ABDADE61CF319B /* KeyboardSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KeyboardSupport.h; sourceTree = "<group>"; };
 		09EF8B1CAA0B1C1B928649F2 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
-		A7B8C9D0E1F2000100000001 /* UpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesView.swift; sourceTree = "<group>"; };
 		0A43BD49C0E6F88478F39948 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0A77802DF2870E8963C0C832 /* HDRParsingUtils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HDRParsingUtils.m; sourceTree = "<group>"; };
 		0CB8F42831C8F5CBACFF5141 /* Moonlight v1.1.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = "Moonlight v1.1.xcdatamodel"; sourceTree = "<group>"; };
@@ -237,9 +237,6 @@
 		31AEA32353AD69B785A6A41F /* HttpRequest.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HttpRequest.h; sourceTree = "<group>"; };
 		32D2F4BA31DE6CE6886C8791 /* libopus.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = libopus.xcframework; path = Vendor/ThirdParty/opus/libopus.xcframework; sourceTree = "<group>"; };
 		33624756A697C5F2B36EA07A /* StreamWindowRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamWindowRootView.swift; sourceTree = "<group>"; };
-		A1B2C3D4E5F6000100000001 /* StreamSampleBufferPacker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamSampleBufferPacker.swift; sourceTree = "<group>"; };
-		A1B2C3D4E5F6000200000001 /* HLSCinemaPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSCinemaPipeline.swift; sourceTree = "<group>"; };
-		A1B2C3D4E5F6000300000001 /* HLSCinemaStreamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSCinemaStreamView.swift; sourceTree = "<group>"; };
 		3461F8963E204157DC694ACE /* DataManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DataManager.m; sourceTree = "<group>"; };
 		3464A82DC27F8678657D1EC5 /* HttpRequest.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = HttpRequest.m; sourceTree = "<group>"; };
 		36BCF42C3FD84A1EC8F92DE2 /* PlatformCrypto.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PlatformCrypto.c; sourceTree = "<group>"; };
@@ -347,7 +344,12 @@
 		9F93740BBD4C438848C34C85 /* AppListResponse.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppListResponse.m; sourceTree = "<group>"; };
 		A11A6B3B470C10BDEA2B7930 /* StreamKeyboardWindowState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamKeyboardWindowState.swift; sourceTree = "<group>"; };
 		A131C346151B754D509641DC /* StreamVideoSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamVideoSurface.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000100000001 /* StreamSampleBufferPacker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamSampleBufferPacker.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000200000001 /* HLSCinemaPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSCinemaPipeline.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000300000001 /* HLSCinemaStreamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSCinemaStreamView.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000400000001 /* StreamImmersiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamImmersiveView.swift; sourceTree = "<group>"; };
 		A7127A632C29B70D12A141FB /* IdManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = IdManager.m; sourceTree = "<group>"; };
+		A7B8C9D0E1F2000100000001 /* UpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesView.swift; sourceTree = "<group>"; };
 		A7DF52DE10580F0B31914668 /* ConnectionHelper.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ConnectionHelper.m; sourceTree = "<group>"; };
 		A8B7016F745BB3DDAC836A4E /* App+CoreDataClass.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App+CoreDataClass.h"; sourceTree = "<group>"; };
 		A8D06F942C8726D0D25E0DC4 /* RtpAudioQueue.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = RtpAudioQueue.c; sourceTree = "<group>"; };
@@ -714,6 +716,7 @@
 				87EFCD98C322D06FF2CE3240 /* StreamControlBar.swift */,
 				A11A6B3B470C10BDEA2B7930 /* StreamKeyboardWindowState.swift */,
 				A1B2C3D4E5F6000300000001 /* HLSCinemaStreamView.swift */,
+				A1B2C3D4E5F6000400000001 /* StreamImmersiveView.swift */,
 				07E056BC80EA94BC1BFC732A /* StreamKeyboardWindowView.swift */,
 				7C38B652CF7B4BE2B22CA0CD /* StreamPresentation.swift */,
 				B387521D6AEAAFD7EAC96B82 /* StreamRestartSettings.swift */,
@@ -1182,6 +1185,7 @@
 				A1B2C3D4E5F6000100000002 /* StreamSampleBufferPacker.swift in Sources */,
 				A1B2C3D4E5F6000200000002 /* HLSCinemaPipeline.swift in Sources */,
 				A1B2C3D4E5F6000300000002 /* HLSCinemaStreamView.swift in Sources */,
+				A1B2C3D4E5F6000400000002 /* StreamImmersiveView.swift in Sources */,
 				B295B8BAF9C7F3B98D0D4A9E /* StreamWindowView.swift in Sources */,
 				ADDDA6BA4C5303A055E4A33C /* TemporaryApp.m in Sources */,
 				85EF3B9C3A26455587B76DAB /* TemporaryHost.m in Sources */,
@@ -1345,7 +1349,7 @@
 				CODE_SIGN_ENTITLEMENTS = MoonlightVision.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SPWK26VR22;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1400,7 +1404,7 @@
 				CODE_SIGN_ENTITLEMENTS = MoonlightVision.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = SPWK26VR22;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",

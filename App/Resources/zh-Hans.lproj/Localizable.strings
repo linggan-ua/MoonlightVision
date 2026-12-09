@@ -99,6 +99,8 @@
 "7.1 Surround" = "7.1 环绕声";
 "Spatial Audio (Head-Tracked)" = "空间音频（头部追踪）";
 "Spatial Audio" = "空间音频";
+"Spatial Audio (Fixed)" = "空间音频（固定）";
+"Spatial Audio (Window)" = "空间音频（窗口）";
 "Spatial Audio applies live; Stereo and 7.1 apply on the next stream." = "空间音频立即生效；立体声和 7.1 在下次串流生效。";
 "Keyboard Active" = "键盘已激活";
 "Use the on-screen keyboard to type." = "使用屏幕键盘输入。";
@@ -263,6 +265,16 @@
 "Window Corner Radius" = "窗口圆角";
 "Screen Curvature" = "屏幕曲率";
 "Dim Surroundings" = "环境压暗";
+"Immersive Space Mode" = "沉浸式空间模式";
+"Return to Window" = "返回普通窗口";
+"Return to normal stream window" = "返回普通串流窗口";
+"Auto-Hide Control Bar" = "自动隐藏控制栏";
+"Control Bar Position" = "控制栏位置";
+"Top" = "顶部";
+"Bottom" = "底部";
+"Auto-Hide Delay" = "自动隐藏延迟";
+"%lld s" = "%lld 秒";
+"Automatically hides the control bar when you look away. Look at it or tap the screen to show it again." = "移开视线一段时间后自动隐藏控制栏，注视控制栏或点击画面即可恢复显示。";
 "Dims the surrounding passthrough environment around the stream window." = "调暗串流窗口周围的透视环境。";
 "HDR dynamic headroom slider (1.1–4.0×; default 2.0× = 1:1 native HDR highlights). Lower to tame bright highlights; raise to boost brightness (high values may overexpose)." = "HDR 动态余量滑条（1.1–4.0×，默认 2.0× 为 1:1 完整保留原生 HDR 高光）。调低可柔和强高光，调高可继续提升亮度（过高可能过曝）。";
 "Flat" = "平面";

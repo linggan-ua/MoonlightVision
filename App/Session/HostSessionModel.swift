@@ -92,18 +92,21 @@ final class HostSessionModel {
     /// Asks the host to quit whatever app is currently running and waits for its
     /// state to leave SERVER_BUSY before a new launch is attempted.
     func quitCurrentApp() async -> Bool {
-        guard let http = HttpManager(host: host) else { return false }
-        let response = HttpResponse()
-        let request = HttpRequest(for: response, with: http.newQuitAppRequest())
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let host = self.host
+        let response: HttpResponse? = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
+                guard let http = HttpManager(host: host) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let response = HttpResponse()
+                let request = HttpRequest(for: response, with: http.newQuitAppRequest())
                 http.executeRequestSynchronously(request)
-                continuation.resume()
+                continuation.resume(returning: response)
             }
         }
 
-        guard response.statusCode == 200 else { return false }
+        guard response?.statusCode == 200 else { return false }
 
         // One post-quit status check, like the original client and the vetted
         // clients. Polling for nine seconds only delays the next launch and
@@ -163,28 +166,30 @@ final class HostSessionModel {
     }
 
     private func fetchServerInfo(overHTTP: Bool) async -> ServerInfoResponse {
-        guard let http = HttpManager(host: host) else {
-            return ServerInfoResponse()
-        }
-        let response = ServerInfoResponse()
-        let request: HttpRequest
-        if overHTTP {
-            request = HttpRequest(for: response, with: http.newHttpServerInfoRequest())
-        } else {
-            // No core fallback here: checkHost needs to know whether HTTPS
-            // actually succeeded. HttpManager falls back internally on 401 and
-            // on an untrusted certificate, which would make an HTTP response
-            // indistinguishable from a verified HTTPS one.
-            request = HttpRequest(for: response, with: http.newServerInfoRequest(false))
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        let host = self.host
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ServerInfoResponse, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
+                guard let http = HttpManager(host: host) else {
+                    continuation.resume(returning: ServerInfoResponse())
+                    return
+                }
+                let response = ServerInfoResponse()
+                let request: HttpRequest
+                if overHTTP {
+                    request = HttpRequest(for: response, with: http.newHttpServerInfoRequest())
+                } else {
+                    // No core fallback here: checkHost needs to know whether HTTPS
+                    // actually succeeded. HttpManager falls back internally on 401 and
+                    // on an untrusted certificate, which would make an HTTP response
+                    // indistinguishable from a verified HTTPS one.
+                    // Build the request off the main actor: `newServerInfoRequest:`
+                    // synchronously probes HTTP to discover `httpsPort` when it is 0.
+                    request = HttpRequest(for: response, with: http.newServerInfoRequest(false))
+                }
                 http.executeRequestSynchronously(request)
-                continuation.resume()
+                continuation.resume(returning: response)
             }
         }
-        return response
     }
 
     // MARK: - Pairing

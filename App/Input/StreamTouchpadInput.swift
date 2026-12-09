@@ -5,6 +5,7 @@
 //  Created by Linggan-ua.
 //
 
+import SwiftUI
 import UIKit
 
 /// Whole-screen touchpad mode. A one-finger drag moves the host mouse, a tap
@@ -20,11 +21,29 @@ final class StreamTouchpadInput: NSObject {
     private var lastTranslation = CGPoint.zero
     private var moved = false
 
+    // Curved 3D spatial touchpad state (used in Immersive Mode & curved windows)
+    private struct SpatialTouchState {
+        var startUV: SIMD2<Float>
+        var lastUV: SIMD2<Float>
+        var startTime: CFTimeInterval
+        var moved: Bool = false
+        var longPressFired: Bool = false
+    }
+    private var spatialTouches: [SpatialEventCollection.Event.ID: SpatialTouchState] = [:]
+    private var spatialHadTwoFingers = false
+    private var spatialMoveRemainderX: Double = 0
+    private var spatialMoveRemainderY: Double = 0
+
     var chromeHidden = false
     var suppressRestoreTap = false
+    private var suppressNextTapPending = false
     /// A single tap always restores the stream controls, even when this tap is
     /// being swallowed for anti-mistouch.
     var onTap: (() -> Void)?
+
+    func suppressNextTap() {
+        suppressNextTapPending = true
+    }
 
     func install(on view: UIView) {
         remove()
@@ -122,6 +141,10 @@ final class StreamTouchpadInput: NSObject {
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         onTap?()
+        if suppressNextTapPending {
+            suppressNextTapPending = false
+            return
+        }
         if chromeHidden && suppressRestoreTap { return }
         click(button: 0x01)
     }
@@ -146,5 +169,102 @@ final class StreamTouchpadInput: NSObject {
     private func reset() {
         lastTranslation = .zero
         moved = false
+    }
+
+    // MARK: - Curved 3D Spatial Touchpad Input
+
+    func handleSpatialEvent(
+        id: SpatialEventCollection.Event.ID,
+        phase: SpatialEventCollection.Event.Phase,
+        normalizedUV: SIMD2<Float>
+    ) {
+        let now = CACurrentMediaTime()
+        switch phase {
+        case .active:
+            if var state = spatialTouches[id] {
+                let totalDist = hypot(
+                    Double(normalizedUV.x - state.startUV.x) * 1280.0,
+                    Double(normalizedUV.y - state.startUV.y) * 720.0
+                )
+                if totalDist > 6.0 {
+                    state.moved = true
+                }
+
+                let dx = Double(normalizedUV.x - state.lastUV.x) * 1280.0
+                let dy = Double(normalizedUV.y - state.lastUV.y) * 720.0
+                state.lastUV = normalizedUV
+
+                if !state.moved, !state.longPressFired, spatialTouches.count == 1, now - state.startTime >= 0.55 {
+                    state.longPressFired = true
+                    if !(chromeHidden && suppressRestoreTap) {
+                        click(button: 0x03)
+                    }
+                } else if state.moved, abs(dx) + abs(dy) > 0.25 {
+                    if spatialTouches.count >= 2 {
+                        let multiplier = 120.0 * 20.0 / 720.0
+                        let scrollY = Int32(clamping: Int((dy * multiplier).rounded()))
+                        let scrollX = Int32(clamping: Int((-dx * multiplier).rounded()))
+                        if scrollY != 0 {
+                            LiSendHighResScrollEvent(Int16(clamping: scrollY))
+                        }
+                        if scrollX != 0 {
+                            LiSendHighResHScrollEvent(Int16(clamping: scrollX))
+                        }
+                    } else {
+                        spatialMoveRemainderX += dx * 4.0
+                        spatialMoveRemainderY += dy * 4.0
+                        let wholeX = spatialMoveRemainderX.rounded(.towardZero)
+                        let wholeY = spatialMoveRemainderY.rounded(.towardZero)
+                        if wholeX != 0 || wholeY != 0 {
+                            spatialMoveRemainderX -= wholeX
+                            spatialMoveRemainderY -= wholeY
+                            LiSendMouseMoveEvent(
+                                Int16(clamping: Int32(wholeX)),
+                                Int16(clamping: Int32(wholeY))
+                            )
+                        }
+                    }
+                }
+                spatialTouches[id] = state
+            } else {
+                spatialTouches[id] = SpatialTouchState(
+                    startUV: normalizedUV,
+                    lastUV: normalizedUV,
+                    startTime: now
+                )
+                if spatialTouches.count >= 2 {
+                    spatialHadTwoFingers = true
+                }
+            }
+
+        case .ended:
+            guard let state = spatialTouches.removeValue(forKey: id) else { return }
+            if spatialTouches.isEmpty {
+                let wasTwoFinger = spatialHadTwoFingers
+                spatialHadTwoFingers = false
+                spatialMoveRemainderX = 0
+                spatialMoveRemainderY = 0
+                if !state.moved && !state.longPressFired {
+                    onTap?()
+                    if suppressNextTapPending {
+                        suppressNextTapPending = false
+                        return
+                    }
+                    if chromeHidden && suppressRestoreTap { return }
+                    click(button: wasTwoFinger ? 0x03 : 0x01)
+                }
+            }
+
+        case .cancelled:
+            spatialTouches.removeValue(forKey: id)
+            if spatialTouches.isEmpty {
+                spatialHadTwoFingers = false
+                spatialMoveRemainderX = 0
+                spatialMoveRemainderY = 0
+            }
+
+        @unknown default:
+            break
+        }
     }
 }

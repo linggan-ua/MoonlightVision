@@ -431,6 +431,26 @@ struct SettingsView: View {
                     Text("Dims the surrounding passthrough environment around the stream window.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    Picker("Control Bar Position", selection: $settings.controlBarPosition) {
+                        ForEach(ControlBarPosition.allCases) { pos in
+                            Text(pos.title).tag(pos)
+                        }
+                    }
+                    Toggle("Auto-Hide Control Bar", isOn: $settings.autoHideControls)
+                    if settings.autoHideControls {
+                        LabeledContent(
+                            "Auto-Hide Delay",
+                            value: String(
+                                format: String(localized: "%lld s"),
+                                Int(settings.autoHideControlsDelay.rounded())
+                            )
+                        )
+                        Slider(value: $settings.autoHideControlsDelay, in: 1...30, step: 1)
+                    }
+                    Text("Automatically hides the control bar when you look away. Look at it or tap the screen to show it again.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } header: {
                     Label("Window", systemImage: "rectangle.roundedtop")
                 }
@@ -450,6 +470,12 @@ struct SettingsView: View {
                         .onChange(of: settings.spatialAudio) { _, value in
                             MVSetStreamSpatialAudio(value)
                         }
+                    if settings.spatialAudio {
+                        Picker("Spatial Audio", selection: $settings.spatialAudioFollowsScreen) {
+                            Text("Spatial Audio (Fixed)").tag(false)
+                            Text("Spatial Audio (Window)").tag(true)
+                        }
+                    }
                 }
 
                 Section("Input") {

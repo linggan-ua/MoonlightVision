@@ -249,6 +249,9 @@ struct StreamBottomOrnamentView: View {
     let onOpen3DSettings: () -> Void
     let onSetKeyboardVisible: (Bool) -> Void
     var onEnterCinemaPlayer: (() -> Void)? = nil
+    var isImmersiveScreenActive: Bool = false
+    var onToggleImmersiveScreen: (() -> Void)? = nil
+    var immersivePanel: Binding<ImmersiveControlPanel?>? = nil
 
     @State private var keyboardHintVisible = false
     @State private var keyboardHintTask: Task<Void, Never>?
@@ -274,10 +277,15 @@ struct StreamBottomOrnamentView: View {
                     onOpenSettings: onOpenSettings,
                     onOpen3DSettings: onOpen3DSettings,
                     onSetKeyboardVisible: onSetKeyboardVisible,
-                    onEnterCinemaPlayer: onEnterCinemaPlayer
+                    onEnterCinemaPlayer: onEnterCinemaPlayer,
+                    isImmersiveScreenActive: isImmersiveScreenActive,
+                    onToggleImmersiveScreen: onToggleImmersiveScreen,
+                    immersivePanel: immersivePanel
                 )
+                .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: model.hidesStreamChrome)
         .onReceive(NotificationCenter.default.publisher(for: .streamKeyboardDidActivate)) { _ in
             showKeyboardHint()
         }
@@ -311,6 +319,9 @@ private struct StreamControlsView: View {
     let onOpen3DSettings: () -> Void
     let onSetKeyboardVisible: (Bool) -> Void
     var onEnterCinemaPlayer: (() -> Void)? = nil
+    var isImmersiveScreenActive: Bool = false
+    var onToggleImmersiveScreen: (() -> Void)? = nil
+    var immersivePanel: Binding<ImmersiveControlPanel?>? = nil
 
     @Bindable private var settings = StreamSettingsStore.shared
     @Bindable private var keyboardWindow = StreamKeyboardWindowState.shared
@@ -384,7 +395,12 @@ private struct StreamControlsView: View {
             onToggleMute: {
                 model.toggleMute()
             },
-            onEnterCinemaPlayer: onEnterCinemaPlayer
+            onEnterCinemaPlayer: onEnterCinemaPlayer,
+            isImmersiveScreenActive: isImmersiveScreenActive,
+            onToggleImmersiveScreen: onToggleImmersiveScreen,
+            immersivePanel: immersivePanel,
+            isSBSConfirmVisible: model.showSBSConfirm,
+            revealNonce: model.controlBarRevealNonce
         )
         .onAppear {
             showKeyboard = keyboardWindow.wantsKeyboard

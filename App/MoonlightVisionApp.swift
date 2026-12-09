@@ -15,7 +15,7 @@ struct MoonlightVisionApp: SwiftUI.App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
+        Window("Moonlight", id: "main") {
             HostListView()
         }
 
@@ -79,6 +79,12 @@ struct MoonlightVisionApp: SwiftUI.App {
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
+
+        ImmersiveSpace(id: "stream-immersive") {
+            StreamImmersiveView()
+        }
+        .immersionStyle(selection: .constant(.mixed), in: .mixed)
+        .immersiveEnvironmentBehavior(.coexist)
 
         #if DEBUG
         Window("Stream UI Preview", id: "stream-preview") {

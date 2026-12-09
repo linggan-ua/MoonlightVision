@@ -20,6 +20,7 @@ private final class StreamModalPresentationState {
 struct StreamWindowRootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     @Environment(\.scenePhase) private var scenePhase
     @Bindable private var settings = StreamSettingsStore.shared
     @State private var presentation = StreamPresentation.shared
@@ -49,20 +50,11 @@ struct StreamWindowRootView: View {
                             cleanupSession(for: model)
                         },
                         topOrnament: {
-                            StreamTopOrnamentView(model: model)
-                        },
-                        bottomOrnament: {
-                            StreamBottomOrnamentView(
+                            WindowStreamTopOrnamentHost(
                                 model: model,
-                                onExit: {
-                                    exitStream(for: model)
-                                },
-                                onOpenSettings: {
-                                    openWindow(id: "stream-settings-window")
-                                },
-                                onOpen3DSettings: {
-                                    openWindow(id: "stream-3d-settings")
-                                },
+                                onExit: { exitStream(for: model) },
+                                onOpenSettings: { openWindow(id: "stream-settings-window") },
+                                onOpen3DSettings: { openWindow(id: "stream-3d-settings") },
                                 onSetKeyboardVisible: { visible in
                                     if visible {
                                         openWindow(id: "stream-keyboard")
@@ -72,6 +64,54 @@ struct StreamWindowRootView: View {
                                 },
                                 onEnterCinemaPlayer: {
                                     model.setLiveCinemaDockActive(!model.isLiveCinemaDockActive)
+                                },
+                                onToggleImmersiveScreen: {
+                                    Task { @MainActor in
+                                        guard !presentation.isImmersiveModeActive else { return }
+                                        presentation.isImmersiveModeActive = true
+                                        let result = await openImmersiveSpace(id: "stream-immersive")
+                                        if case .opened = result {
+                                            StreamKeyboardWindowState.shared.wantsKeyboard = false
+                                            dismissWindow(id: "stream-keyboard")
+                                            dismissWindow(id: "stream")
+                                            dismissWindow(id: "main")
+                                        } else {
+                                            presentation.isImmersiveModeActive = false
+                                        }
+                                    }
+                                }
+                            )
+                        },
+                        bottomOrnament: {
+                            WindowStreamBottomOrnamentHost(
+                                model: model,
+                                onExit: { exitStream(for: model) },
+                                onOpenSettings: { openWindow(id: "stream-settings-window") },
+                                onOpen3DSettings: { openWindow(id: "stream-3d-settings") },
+                                onSetKeyboardVisible: { visible in
+                                    if visible {
+                                        openWindow(id: "stream-keyboard")
+                                    } else {
+                                        dismissWindow(id: "stream-keyboard")
+                                    }
+                                },
+                                onEnterCinemaPlayer: {
+                                    model.setLiveCinemaDockActive(!model.isLiveCinemaDockActive)
+                                },
+                                onToggleImmersiveScreen: {
+                                    Task { @MainActor in
+                                        guard !presentation.isImmersiveModeActive else { return }
+                                        presentation.isImmersiveModeActive = true
+                                        let result = await openImmersiveSpace(id: "stream-immersive")
+                                        if case .opened = result {
+                                            StreamKeyboardWindowState.shared.wantsKeyboard = false
+                                            dismissWindow(id: "stream-keyboard")
+                                            dismissWindow(id: "stream")
+                                            dismissWindow(id: "main")
+                                        } else {
+                                            presentation.isImmersiveModeActive = false
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -139,6 +179,10 @@ struct StreamWindowRootView: View {
             // The packed assertion changes whether a wide frame is one eye.
             windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
         }
+        .onChange(of: settings.sbsOnly) { _, _ in
+            // Switching between 32:9 2D→3D and 32:9 Full-SBS changes the aspect.
+            windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
+        }
         .onDisappear {
             guard !modalState.isPresented else { return }
             cleanupSession()
@@ -147,6 +191,7 @@ struct StreamWindowRootView: View {
             guard let scene = notification.object as? UIWindowScene,
                   scene === windowScene else { return }
             rememberWindowSize()
+            guard !presentation.isImmersiveModeActive else { return }
             presentation.session?.setBackgrounded(true)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) { notification in
@@ -168,13 +213,14 @@ struct StreamWindowRootView: View {
     }
 
     private func syncBackgroundState(for scene: UIWindowScene?) {
-        guard let scene else { return }
+        guard let scene, !presentation.isImmersiveModeActive else { return }
         presentation.session?.setBackgrounded(
             StreamSessionModel.isBackgrounded(for: scene.activationState)
         )
     }
 
     private func cleanupSession(for model: StreamSessionModel? = nil) {
+        guard !presentation.isImmersiveModeActive else { return }
         if let model, presentation.session !== model {
             return
         }
@@ -185,6 +231,7 @@ struct StreamWindowRootView: View {
     }
 
     private func exitStream(for model: StreamSessionModel) {
+        openWindow(id: "main")
         cleanupSession(for: model)
         dismissWindow(id: "stream")
     }
@@ -263,6 +310,67 @@ struct StreamSettingsWindowView: View {
         }
         .onChange(of: presentation.session == nil) { _, ended in
             if ended { dismissWindow(id: "stream-settings-window") }
+        }
+    }
+}
+
+private struct WindowStreamTopOrnamentHost: View {
+    let model: StreamSessionModel
+    let onExit: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpen3DSettings: () -> Void
+    let onSetKeyboardVisible: (Bool) -> Void
+    let onEnterCinemaPlayer: () -> Void
+    let onToggleImmersiveScreen: () -> Void
+
+    @Bindable private var settings = StreamSettingsStore.shared
+
+    var body: some View {
+        if settings.controlBarPosition == .top {
+            VStack(spacing: 8) {
+                StreamTopOrnamentView(model: model)
+                StreamBottomOrnamentView(
+                    model: model,
+                    onExit: onExit,
+                    onOpenSettings: onOpenSettings,
+                    onOpen3DSettings: onOpen3DSettings,
+                    onSetKeyboardVisible: onSetKeyboardVisible,
+                    onEnterCinemaPlayer: onEnterCinemaPlayer,
+                    isImmersiveScreenActive: false,
+                    onToggleImmersiveScreen: onToggleImmersiveScreen
+                )
+            }
+            .padding(.bottom, 30)
+            .offset(z: -14)
+        } else {
+            StreamTopOrnamentView(model: model)
+        }
+    }
+}
+
+private struct WindowStreamBottomOrnamentHost: View {
+    let model: StreamSessionModel
+    let onExit: () -> Void
+    let onOpenSettings: () -> Void
+    let onOpen3DSettings: () -> Void
+    let onSetKeyboardVisible: (Bool) -> Void
+    let onEnterCinemaPlayer: () -> Void
+    let onToggleImmersiveScreen: () -> Void
+
+    @Bindable private var settings = StreamSettingsStore.shared
+
+    var body: some View {
+        if settings.controlBarPosition == .bottom {
+            StreamBottomOrnamentView(
+                model: model,
+                onExit: onExit,
+                onOpenSettings: onOpenSettings,
+                onOpen3DSettings: onOpen3DSettings,
+                onSetKeyboardVisible: onSetKeyboardVisible,
+                onEnterCinemaPlayer: onEnterCinemaPlayer,
+                isImmersiveScreenActive: false,
+                onToggleImmersiveScreen: onToggleImmersiveScreen
+            )
         }
     }
 }

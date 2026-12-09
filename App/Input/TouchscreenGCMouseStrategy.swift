@@ -167,6 +167,7 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
         indirect.reset()
         mouseHub.stop()
         sender.releaseAll()
+        view?.setPointerLocked(false)
         if let pointerInteraction {
             view?.removeInteraction(pointerInteraction)
             self.pointerInteraction = nil
@@ -212,10 +213,14 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
             sender.releaseAll()
             resetAccumulators()
             pointerFallbackArmed = false
+        } else {
+            _ = view?.becomeFirstResponder()
         }
+        let shouldLock = value && (mode == .relative || StreamPresentation.shared.isImmersiveModeActive)
+        view?.setPointerLocked(shouldLock)
         pointerInteraction?.invalidate()
         onCaptureChanged?(value)
-        NSLog("[Mouse] capture %@", value ? "on" : "off")
+        NSLog("[Mouse] capture %@ (pointerLock=%d)", value ? "on" : "off", shouldLock ? 1 : 0)
     }
 
     func mouseSurfaceDidLayout() {
@@ -331,10 +336,15 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
             )
         }
 
-        // In absolute mode the pointer interaction supplies position. While a
-        // button is held hover/region updates pause, so use deltas to keep the
-        // drag alive.
-        guard mode == .relative || !sender.heldButtons.isEmpty else { return }
+        // In absolute mode the 2D pointer interaction supplies position when
+        // hovering over a flat UIKit surface. While a button is held, in
+        // Immersive Mode (where no 2D hover surface covers the 3D screen), or
+        // whenever hover is not tracking over content, use GCMouse deltas so
+        // cursor movement stays alive.
+        guard mode == .relative
+            || !sender.heldButtons.isEmpty
+            || StreamPresentation.shared.isImmersiveModeActive
+            || !pointerOverContent else { return }
         sender.move(dx: Int32(clamping: Int(wholeX)), dy: Int32(clamping: Int(wholeY)))
     }
 

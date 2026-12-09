@@ -23,6 +23,8 @@ struct StreamWindowView: View {
     private let onDismissSettings: (() -> Void)?
 
     @State private var showRestartPrompt = false
+    @State private var windowScene: UIWindowScene?
+    @State private var hasRestoredInitialSize = false
     init(
         model: StreamSessionModel,
         onExit: @escaping () -> Void,
@@ -187,13 +189,33 @@ struct StreamWindowView: View {
                 } else {
                     dismissWindow(id: "stream-settings-window")
                 }
-                Task { await model.restart() }
+                Task { await model.restart(forceLaunch: true) }
             }
             Button("Not Now", role: .cancel) {}
         } message: {
             Text("Restarting keeps this window open and reconnects to the host.")
         }
         .task { await model.startWhenReady() }
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: proxy.size) { _, size in
+                        guard hasRestoredInitialSize,
+                              size.width >= 200,
+                              size.height >= 200 else { return }
+                        StreamWindowSizeStore.save(size)
+                    }
+            }
+        )
+        .background(WindowSceneReader { scene in
+            guard let scene else { return }
+            windowScene = scene
+            restoreSavedWindowSizeIfNeeded(for: scene)
+        })
+        .onChange(of: model.streamAspect) { _, newAspect in
+            (windowScene ?? model.inputView.window?.windowScene)?
+                .lockStreamAspect(newAspect, preferredSize: nil)
+        }
         .onAppear {
             NSLog(
                 "[Stream] window content appeared view=%@ window=%@",
@@ -211,6 +233,23 @@ struct StreamWindowView: View {
         }
         .modifier(StreamInputSettingsObserver(model: model, settings: settings))
         .modifier(StreamVideoSettingsObserver(model: model, settings: settings))
+    }
+
+    /// Re-applies the persisted window size once the modal is attached to the
+    /// live scene, in case the early pre-presentation geometry request was
+    /// superseded by the scene's `.defaultSize`.
+    private func restoreSavedWindowSizeIfNeeded(for scene: UIWindowScene) {
+        guard !hasRestoredInitialSize else { return }
+        hasRestoredInitialSize = true
+        guard let saved = StreamWindowSizeStore.savedSize,
+              let target = UIWindowScene.targetStreamSize(
+                  forAspect: model.streamAspect,
+                  referenceSize: saved
+              ) else { return }
+        let current = scene.effectiveGeometry.coordinateSpace.bounds.size
+        if abs(current.width - target.width) > 4 || abs(current.height - target.height) > 4 {
+            scene.lockStreamAspect(model.streamAspect, preferredSize: saved)
+        }
     }
 
 }

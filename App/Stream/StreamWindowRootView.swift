@@ -27,7 +27,6 @@ struct StreamWindowRootView: View {
 
     @State private var windowScene: UIWindowScene?
     @State private var appliedInitialSize = false
-    @State private var lastWindowSize: CGSize?
     @State private var modalState = StreamModalPresentationState()
 
     private var streamAspect: Double {
@@ -116,24 +115,18 @@ struct StreamWindowRootView: View {
                             )
                         }
                     ) { _ in
-                        GeometryReader { proxy in
-                            StreamWindowView(
-                                model: model,
-                                onExit: {
-                                    exitStream(for: model)
-                                },
-                                onOpen3DSettings: {
-                                    openWindow(id: "stream-3d-settings")
-                                },
-                                onDismissSettings: {
-                                    dismissWindow(id: "stream-settings-window")
-                                }
-                            )
-                            .onAppear { lastWindowSize = proxy.size }
-                            .onChange(of: proxy.size) { _, size in
-                                lastWindowSize = size
+                        StreamWindowView(
+                            model: model,
+                            onExit: {
+                                exitStream(for: model)
+                            },
+                            onOpen3DSettings: {
+                                openWindow(id: "stream-3d-settings")
+                            },
+                            onDismissSettings: {
+                                dismissWindow(id: "stream-settings-window")
                             }
-                        }
+                        )
                     }
                     .id(ObjectIdentifier(model))
                 } else {
@@ -162,27 +155,6 @@ struct StreamWindowRootView: View {
             applyInitialWindowSizeIfNeeded()
             syncBackgroundState(for: windowScene)
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active {
-                rememberWindowSize()
-            }
-        }
-        .onChange(of: settings.resolution) { _, _ in
-            // Preserve the current width when the stream aspect changes.
-            windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
-        }
-        .onChange(of: presentation.session?.videoMode) { _, _ in
-            // 3D shows one eye's half of a 32:9 frame, so the window becomes 16:9.
-            windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
-        }
-        .onChange(of: settings.packedSBSInput) { _, _ in
-            // The packed assertion changes whether a wide frame is one eye.
-            windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
-        }
-        .onChange(of: settings.sbsOnly) { _, _ in
-            // Switching between 32:9 2D→3D and 32:9 Full-SBS changes the aspect.
-            windowScene?.lockStreamAspect(streamAspect, preferredSize: nil)
-        }
         .onDisappear {
             guard !modalState.isPresented else { return }
             cleanupSession()
@@ -190,7 +162,6 @@ struct StreamWindowRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { notification in
             guard let scene = notification.object as? UIWindowScene,
                   scene === windowScene else { return }
-            rememberWindowSize()
             guard !presentation.isImmersiveModeActive else { return }
             presentation.session?.setBackgrounded(true)
         }
@@ -224,7 +195,6 @@ struct StreamWindowRootView: View {
         if let model, presentation.session !== model {
             return
         }
-        rememberWindowSize()
         StreamKeyboardWindowState.shared.wantsKeyboard = false
         dismissWindow(id: "stream-keyboard")
         presentation.close()
@@ -248,11 +218,6 @@ struct StreamWindowRootView: View {
             preferredSize: StreamWindowSizeStore.savedSize
         )
         appliedInitialSize = true
-    }
-
-    private func rememberWindowSize() {
-        guard let lastWindowSize else { return }
-        StreamWindowSizeStore.save(lastWindowSize)
     }
 }
 

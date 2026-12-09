@@ -1179,7 +1179,7 @@ struct HLSCinemaStreamView: View {
         ) {
             Button("Restart") {
                 dismissWindow(id: "stream-settings-window")
-                Task { await model.restart() }
+                Task { await model.restart(forceLaunch: true) }
             }
             Button("Not Now", role: .cancel) {}
         } message: {

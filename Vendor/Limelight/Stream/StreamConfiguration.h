@@ -32,6 +32,7 @@
 @property int supportedVideoFormats;
 @property BOOL multiController;
 @property BOOL useFramePacing;
+@property BOOL forceLaunch;
 @property NSData* serverCert;
 
 @end

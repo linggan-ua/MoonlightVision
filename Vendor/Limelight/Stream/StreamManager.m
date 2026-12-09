@@ -82,7 +82,30 @@
     
     // resumeApp and launchApp handle calling launchFailed
     NSString* sessionUrl;
-    if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+    if (_config.forceLaunch) {
+        if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
+            HttpResponse* quitResp = [[HttpResponse alloc] init];
+            [hMan executeRequestSynchronously:[HttpRequest requestForResponse:quitResp withUrlRequest:[hMan newQuitAppRequest]]];
+            // Wait for the host to finish tearing down the previous session/virtual display
+            // so /launch reliably applies the new display mode.
+            for (int i = 0; i < 20 && !_stopRequested; i++) {
+                ServerInfoResponse* pollResp = [[ServerInfoResponse alloc] init];
+                [hMan executeRequestSynchronously:[HttpRequest requestForResponse:pollResp withUrlRequest:[hMan newServerInfoRequest:false]
+                                                   fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
+                NSString* pollState = [pollResp getStringTag:@"state"];
+                if ([pollResp isStatusOk] && pollState != NULL && ![pollState hasSuffix:@"_SERVER_BUSY"]) {
+                    break;
+                }
+                [NSThread sleepForTimeInterval:0.25];
+            }
+            if (_stopRequested) {
+                return;
+            }
+        }
+        if (![self launchApp:hMan receiveSessionUrl:&sessionUrl]) {
+            return;
+        }
+    } else if ([serverState hasSuffix:@"_SERVER_BUSY"]) {
         // App already running, resume it
         if (![self resumeApp:hMan receiveSessionUrl:&sessionUrl]) {
             return;

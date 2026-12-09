@@ -439,7 +439,7 @@ final class StreamSessionModel {
 
     /// Rebuilds the connection in place, keeping the stream window and its
     /// chrome. Used when a setting that only applies at connect time changes.
-    func restart() async {
+    func restart(forceLaunch: Bool = false) async {
         guard !isRestarting, !userInitiatedStop else { return }
         isRestarting = true
         defer { isRestarting = false }
@@ -478,7 +478,7 @@ final class StreamSessionModel {
         guard !userInitiatedStop else { return }
         phase = .idle
         started = false
-        await start()
+        await start(forceLaunch: forceLaunch)
     }
 
     /// Only a real `.background` scene transition pauses rendering and input;
@@ -568,7 +568,7 @@ final class StreamSessionModel {
 
     // MARK: - Start
 
-    private func start() async {
+    private func start(forceLaunch: Bool = false) async {
         guard streamManager == nil, !userInitiatedStop else { return }
 
         phase = .preparing
@@ -577,7 +577,7 @@ final class StreamSessionModel {
         cinemaHasVideoFrame = false
         cinemaIsHDR = false
         cinemaPixelBridge.clear()
-        let config = makeConfiguration()
+        let config = makeConfiguration(forceLaunch: forceLaunch)
         activeConfig = config
         StreamAudioRenderer.setExternalPCMHandler(nil)
         realtime3DActivation.isActive = isRealtime3DActive
@@ -754,7 +754,7 @@ final class StreamSessionModel {
 
     // MARK: - Configuration
 
-    private func makeConfiguration() -> StreamConfiguration {
+    private func makeConfiguration(forceLaunch: Bool = false) -> StreamConfiguration {
         let settings = StreamSettingsStore.shared
         let config = StreamConfiguration()
         config.host = host.activeAddress ?? host.address ?? ""
@@ -769,6 +769,7 @@ final class StreamSessionModel {
         config.frameRate = Int32(settings.frameRate)
         config.bitRate = Int32(settings.bitrateMbps * 1000)
         config.useFramePacing = settings.framePacing
+        config.forceLaunch = forceLaunch
         config.playAudioOnPC = settings.playAudioOnPC
         config.optimizeGameSettings = settings.optimizeGameSettings
         config.swapABXYButtons = settings.swapABXY

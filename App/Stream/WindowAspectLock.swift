@@ -36,28 +36,36 @@ struct WindowSceneReader: UIViewRepresentable {
 }
 
 extension UIWindowScene {
+    /// Computes the window size for `aspect` that preserves the visual scale
+    /// (area) of `referenceSize`.
+    static func targetStreamSize(forAspect aspect: Double, referenceSize: CGSize) -> CGSize? {
+        guard aspect.isFinite, aspect > 0.1,
+              referenceSize.width > 0, referenceSize.height > 0 else { return nil }
+        let area = referenceSize.width * referenceSize.height
+        return CGSize(width: sqrt(area * aspect), height: sqrt(area / aspect))
+    }
+
     /// Fixes the content aspect and lets the system offer only its uniform
-    /// resize handles, so the whole stream window scales as one piece. A
-    /// remembered size is used when it still matches the stream aspect.
+    /// resize handles, so the whole stream window scales as one piece.
+    /// Preserves the window's visual scale (area) when changing aspect ratio.
     func lockStreamAspect(_ aspect: Double, preferredSize: CGSize? = nil) {
-        guard aspect.isFinite, aspect > 0.1 else { return }
-        let bounds = effectiveGeometry.coordinateSpace.bounds
-        let width: CGFloat
-        if let preferredSize,
-           preferredSize.width > 0,
-           preferredSize.height > 0,
-           abs(preferredSize.width / preferredSize.height - aspect) / aspect < 0.05 {
-            width = preferredSize.width
+        let referenceSize: CGSize
+        if let preferredSize, preferredSize.width > 0, preferredSize.height > 0 {
+            referenceSize = preferredSize
         } else {
-            width = bounds.width
+            referenceSize = effectiveGeometry.coordinateSpace.bounds.size
         }
-        guard width > 0 else { return }
+        guard let target = Self.targetStreamSize(forAspect: aspect, referenceSize: referenceSize) else {
+            return
+        }
         requestGeometryUpdate(.Vision(
-            size: CGSize(width: width, height: width / aspect),
+            size: target,
             minimumSize: nil,
             maximumSize: nil,
             resizingRestrictions: .uniform
-        ))
+        )) { error in
+            NSLog("[Window] aspect update failed: %@", "\(error)")
+        }
     }
 }
 

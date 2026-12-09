@@ -23,6 +23,8 @@ struct HostListView: View {
     @State private var renameText = ""
     @State private var pendingDeleteHost: TemporaryHost?
     @State private var showingDeleteConfirm = false
+    @State private var pendingChangelog: ChangelogEntry?
+    @State private var didCheckChangelog = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -44,7 +46,10 @@ struct HostListView: View {
                 }
                 .tag(2)
         }
-        .task { model.start() }
+        .task {
+            model.start()
+            presentChangelogIfNeeded()
+        }
         .onAppear { selectFirstIfNeeded() }
         .onChange(of: scenePhase) { _, _ in
             syncDiscovery()
@@ -82,6 +87,9 @@ struct HostListView: View {
                 }
                 renamingHost = nil
             }
+        }
+        .sheet(item: $pendingChangelog) { entry in
+            ChangelogUpdateView(entry: entry)
         }
         .confirmationDialog(
             "Delete Host?",
@@ -192,6 +200,31 @@ struct HostListView: View {
         guard selection == nil else { return }
         selection = model.hosts.first(where: { $0.pairState == .paired })?.uuid
             ?? model.hosts.first?.uuid
+    }
+
+    private func presentChangelogIfNeeded() {
+        guard !didCheckChangelog else { return }
+        didCheckChangelog = true
+
+        if ProcessInfo.processInfo.arguments.contains("-updatesPreview") {
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-changelogPreview") {
+            pendingChangelog = Changelog.latest
+            return
+        }
+
+        let info = Bundle.main.infoDictionary
+        let buildString = info?["CFBundleVersion"] as? String ?? ""
+        guard let currentBuild = Int(buildString) else { return }
+        guard let entry = Changelog.entry(forBuild: currentBuild) else { return }
+
+        let currentVersion = "\(info?["CFBundleShortVersionString"] as? String ?? "0.1.0") build \(buildString)"
+        let key = "mv.lastSeenChangelogVersion"
+        let lastSeen = UserDefaults.standard.string(forKey: key)
+        guard lastSeen != currentVersion else { return }
+        UserDefaults.standard.set(currentVersion, forKey: key)
+        pendingChangelog = entry
     }
 
     private func syncDiscovery() {

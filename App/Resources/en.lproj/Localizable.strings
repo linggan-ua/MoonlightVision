@@ -299,6 +299,8 @@
 
 /* Changelog */
 "Changelog" = "Changelog";
+"What's New" = "What's New";
+"Got it" = "Got it";
 "changelog.b3.cinema" = "Cinema mode rebuilt: a new Apple Environment button in the control bar switches the live stream to the system player and expands it automatically, docking into Apple environments such as Mount Hood and Thórsmörk with animated lake reflections. No more HLS buffering; the latency issue is resolved.";
 "changelog.b2.hls" = "New HLS Cinema Mode (experimental): dock the stream in system viewing environments such as the Mount Hood lake.\nNote: about 1–3 seconds of latency; curved screen, 3D, HDR fine-tuning, and touch/mouse capture are unavailable in this mode.";
 "changelog.b2.curved" = "Curved screen and atmosphere: deeper curvature, smoother transitions, and adjustable window corner radius; added Dim Surroundings.";

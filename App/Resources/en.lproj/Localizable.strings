@@ -301,6 +301,9 @@
 "Changelog" = "Changelog";
 "What's New" = "What's New";
 "Got it" = "Got it";
+"changelog.b5.immersive" = "New Immersive Space Mode: enter it from the control bar for an unbounded curved screen (similar to a Mac virtual display). Works with system immersive environments, with screen-anchored spatial audio and a movable/resizable/dockable virtual keyboard.";
+"changelog.b5.window" = "Stream window size and aspect fixes: after changing resolution/aspect and restarting in place, the visionOS window now resizes to the new ratio while preserving its visual area. The host app is relaunched automatically so the host applies the new display mode.";
+"changelog.b5.update" = "Update notice: after an app update, the changelog appears once on first launch and remains available in the Changelog tab.";
 "changelog.b3.cinema" = "Cinema mode rebuilt: a new Apple Environment button in the control bar switches the live stream to the system player and expands it automatically, docking into Apple environments such as Mount Hood and Thórsmörk with animated lake reflections. No more HLS buffering; the latency issue is resolved.";
 "changelog.b2.hls" = "New HLS Cinema Mode (experimental): dock the stream in system viewing environments such as the Mount Hood lake.\nNote: about 1–3 seconds of latency; curved screen, 3D, HDR fine-tuning, and touch/mouse capture are unavailable in this mode.";
 "changelog.b2.curved" = "Curved screen and atmosphere: deeper curvature, smoother transitions, and adjustable window corner radius; added Dim Surroundings.";

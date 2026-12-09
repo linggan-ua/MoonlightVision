@@ -22,6 +22,16 @@ struct ChangelogEntry: Identifiable {
 enum Changelog {
     static let entries: [ChangelogEntry] = [
         ChangelogEntry(
+            id: "0.1.0-5",
+            build: 5,
+            version: "Version 0.1.0 (Build 5) · 2026-12-09",
+            bullets: [
+                ChangelogBullet(id: "immersive", text: "changelog.b5.immersive"),
+                ChangelogBullet(id: "window", text: "changelog.b5.window"),
+                ChangelogBullet(id: "update", text: "changelog.b5.update"),
+            ]
+        ),
+        ChangelogEntry(
             id: "0.1.0-3",
             build: 3,
             version: "Version 0.1.0 (Build 3) · 2026-12-07",
@@ -153,6 +163,8 @@ struct ChangelogUpdateView: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Spacer()
             }
         }
         .padding(32)

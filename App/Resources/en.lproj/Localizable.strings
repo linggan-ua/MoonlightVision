@@ -301,6 +301,7 @@
 "Changelog" = "Changelog";
 "What's New" = "What's New";
 "Got it" = "Got it";
+"changelog.b6.input" = "Fixed a bug with input hit-testing.";
 "changelog.b5.immersive" = "New Immersive Space Mode: enter it from the control bar for an unbounded curved screen (similar to a Mac virtual display). Works with system immersive environments, with screen-anchored spatial audio and a movable/resizable/dockable virtual keyboard.";
 "changelog.b5.window" = "Stream window size and aspect fixes: after changing resolution/aspect and restarting in place, the visionOS window now resizes to the new ratio while preserving its visual area. The host app is relaunched automatically so the host applies the new display mode.";
 "changelog.b5.update" = "Update notice: after an app update, the changelog appears once on first launch and remains available in the Changelog tab.";

@@ -29,7 +29,6 @@ final class StreamWindowInputView: UIView {
     var onDirectTouchBegan: (() -> Void)?
 
     private let touchpad = StreamTouchpadInput()
-    private(set) var touchpadMode = false
 
     private var heldKeys: [UInt16: UIKey] = [:]
     private var heldArrowPresses: [UIPress] = []
@@ -47,20 +46,6 @@ final class StreamWindowInputView: UIView {
         backgroundColor = UIColor.black.withAlphaComponent(0.01)
         isOpaque = false
         isUserInteractionEnabled = true
-
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleDirectTap(_:)))
-        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        tap.cancelsTouchesInView = false
-        addGestureRecognizer(tap)
-
-        touchpad.onTap = { [weak self] in
-            self?.onDirectTap?()
-        }
-    }
-
-    @objc private func handleDirectTap(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        onDirectTap?()
     }
 
     required init?(coder: NSCoder) {
@@ -70,11 +55,12 @@ final class StreamWindowInputView: UIView {
     override var canBecomeFirstResponder: Bool { true }
 
     func setTouchpadMode(_ enabled: Bool) {
-        guard touchpadMode != enabled else { return }
-        touchpadMode = enabled
-        if enabled {
-            touchpad.install(on: self)
-        } else {
+        // Touchpad mode is handled via raw UITouch events in StreamTouchInput
+        // (and SpatialEventGesture on curved 3D meshes) instead of installing
+        // UIPanGestureRecognizer/UILongPressGestureRecognizer on the full-window
+        // view, which on visionOS can steal gaze+pinch from ornaments and the
+        // window drag bar.
+        if !enabled {
             touchpad.remove()
         }
     }
@@ -174,9 +160,7 @@ final class StreamWindowInputView: UIView {
         if touches.contains(where: { $0.type == .direct }) {
             onDirectTouchBegan?()
         }
-        if !touchpadMode {
-            directTouchDelegate?.directTouchesBegan(touches, in: self)
-        }
+        directTouchDelegate?.directTouchesBegan(touches, in: self)
         mouseSurfaceDelegate?.mouseSurfaceTouchesBegan(touches, event: event)
         if !isFirstResponder {
             _ = becomeFirstResponder()
@@ -185,25 +169,19 @@ final class StreamWindowInputView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if !touchpadMode {
-            directTouchDelegate?.directTouchesMoved(touches, in: self)
-        }
+        directTouchDelegate?.directTouchesMoved(touches, in: self)
         mouseSurfaceDelegate?.mouseSurfaceTouchesMoved(touches, event: event)
         super.touchesMoved(touches, with: event)
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if !touchpadMode {
-            directTouchDelegate?.directTouchesEnded(touches, in: self)
-        }
+        directTouchDelegate?.directTouchesEnded(touches, in: self)
         mouseSurfaceDelegate?.mouseSurfaceTouchesEnded(touches, event: event)
         super.touchesEnded(touches, with: event)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if !touchpadMode {
-            directTouchDelegate?.directTouchesCancelled(touches, in: self)
-        }
+        directTouchDelegate?.directTouchesCancelled(touches, in: self)
         mouseSurfaceDelegate?.mouseSurfaceTouchesCancelled(touches, event: event)
         super.touchesCancelled(touches, with: event)
     }
@@ -309,10 +287,13 @@ final class StreamWindowInputView: UIView {
 
 struct StreamWindowInputViewRepresentable: UIViewControllerRepresentable {
     let view: StreamWindowInputView
+    var supportsPointerLock: Bool = false
 
     func makeUIViewController(context: Context) -> StreamWindowInputViewController {
         NSLog("[Stream] input controller created (view=%p)", view)
-        return StreamWindowInputViewController(inputView: view)
+        return supportsPointerLock
+            ? ImmersivePointerLockInputViewController(inputView: view)
+            : StreamWindowInputViewController(inputView: view)
     }
 
     func updateUIViewController(
@@ -332,12 +313,8 @@ struct StreamWindowInputViewRepresentable: UIViewControllerRepresentable {
 /// A view controller gives the stream view the same resize behavior the old
 /// UIKit client had: its root view always fills the window, and the decoder's
 /// display layer follows the changing bounds.
-final class StreamWindowInputViewController: UIViewController {
-    private var streamView: StreamWindowInputView
-
-    override var prefersPointerLocked: Bool {
-        streamView.wantsPointerLock
-    }
+class StreamWindowInputViewController: UIViewController {
+    fileprivate var streamView: StreamWindowInputView
 
     init(inputView: StreamWindowInputView) {
         self.streamView = inputView
@@ -407,10 +384,7 @@ final class StreamWindowInputViewController: UIViewController {
         NSLog("[Stream] input view swapped into the window")
     }
 
-    private func installStreamView() {
-        streamView.onPointerLockChanged = { [weak self] _ in
-            self?.setNeedsUpdateOfPrefersPointerLocked()
-        }
+    fileprivate func installStreamView() {
         streamView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(streamView)
         NSLayoutConstraint.activate([
@@ -419,6 +393,22 @@ final class StreamWindowInputViewController: UIViewController {
             streamView.topAnchor.constraint(equalTo: view.topAnchor),
             streamView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+    }
+}
+
+/// Immersive Space Mode uses pointer lock so GCMouse deltas keep flowing
+/// without a 2D hover surface; 2D stream windows stay on the Build 3 path
+/// without overriding `prefersPointerLocked`.
+private final class ImmersivePointerLockInputViewController: StreamWindowInputViewController {
+    override var prefersPointerLocked: Bool {
+        streamView.wantsPointerLock
+    }
+
+    override func installStreamView() {
+        super.installStreamView()
+        streamView.onPointerLockChanged = { [weak self] _ in
+            self?.setNeedsUpdateOfPrefersPointerLocked()
+        }
         setNeedsUpdateOfPrefersPointerLocked()
     }
 }

@@ -40,14 +40,18 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
     )
 
     private struct TouchpadContact {
+        var start: CGPoint
         var last: CGPoint
     }
 
     private var touchpadContacts: [ObjectIdentifier: TouchpadContact] = [:]
     private var touchpadCentroid: CGPoint?
-    private var touchpadTapStartedAt: TimeInterval = 0
     private var touchpadMoved = false
     private var touchpadTwoFinger = false
+    private var touchpadLongPressFired = false
+    private var touchpadLongPressTask: Task<Void, Never>?
+    private var touchpadMoveRemainderX: Double = 0
+    private var touchpadMoveRemainderY: Double = 0
 
     private var touchpadMode: Bool {
         StreamSettingsStore.shared.mouseInputMode == .touchpad
@@ -130,9 +134,7 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
             if touchpadMode {
                 touchpadContacts.removeValue(forKey: key)
                 if touchpadContacts.isEmpty {
-                    touchpadCentroid = nil
-                    touchpadMoved = false
-                    touchpadTwoFinger = false
+                    resetTouchpadState()
                 }
                 continue
             }
@@ -156,13 +158,23 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         let key = ObjectIdentifier(touch)
         let point = touch.location(in: view)
         if touchpadContacts.isEmpty {
-            touchpadTapStartedAt = Date.timeIntervalSinceReferenceDate
-            touchpadMoved = false
-            touchpadTwoFinger = false
-            touchpadCentroid = nil
+            resetTouchpadState()
+            touchpadLongPressTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(550))
+                guard let self,
+                      !Task.isCancelled,
+                      self.touchpadContacts.count == 1,
+                      !self.touchpadMoved,
+                      !self.touchpadLongPressFired else { return }
+                self.touchpadLongPressFired = true
+                LiSendMouseButtonEvent(0x07, 0x03)
+                LiSendMouseButtonEvent(0x08, 0x03)
+            }
         }
-        touchpadContacts[key] = TouchpadContact(last: point)
+        touchpadContacts[key] = TouchpadContact(start: point, last: point)
         if touchpadContacts.count >= 2 {
+            touchpadLongPressTask?.cancel()
+            touchpadLongPressTask = nil
             touchpadTwoFinger = true
             touchpadCentroid = centroid(of: touchpadContacts)
         }
@@ -172,6 +184,12 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         let key = ObjectIdentifier(touch)
         guard var contact = touchpadContacts[key] else { return }
         let point = touch.location(in: view)
+
+        if hypot(point.x - contact.start.x, point.y - contact.start.y) > 6.0 {
+            touchpadMoved = true
+            touchpadLongPressTask?.cancel()
+            touchpadLongPressTask = nil
+        }
 
         if touchpadContacts.count >= 2 {
             contact.last = point
@@ -198,12 +216,19 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         } else {
             let dx = point.x - contact.last.x
             let dy = point.y - contact.last.y
-            if abs(dx) + abs(dy) > 0.5 {
-                touchpadMoved = true
-                LiSendMouseMoveEvent(
-                    Int16(clamping: Int32((dx * 2).rounded())),
-                    Int16(clamping: Int32((dy * 2).rounded()))
-                )
+            if touchpadMoved && abs(dx) + abs(dy) > 0.25 {
+                touchpadMoveRemainderX += Double(dx) * 4.0
+                touchpadMoveRemainderY += Double(dy) * 4.0
+                let wholeX = touchpadMoveRemainderX.rounded(.towardZero)
+                let wholeY = touchpadMoveRemainderY.rounded(.towardZero)
+                if wholeX != 0 || wholeY != 0 {
+                    touchpadMoveRemainderX -= wholeX
+                    touchpadMoveRemainderY -= wholeY
+                    LiSendMouseMoveEvent(
+                        Int16(clamping: Int32(wholeX)),
+                        Int16(clamping: Int32(wholeY))
+                    )
+                }
             }
             contact.last = point
             touchpadContacts[key] = contact
@@ -216,14 +241,17 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         guard touchpadContacts.isEmpty else {
             if touchpadContacts.count == 1 {
                 touchpadCentroid = nil
-                touchpadTwoFinger = false
             }
             return
         }
 
-        let elapsed = Date.timeIntervalSinceReferenceDate - touchpadTapStartedAt
-        if !touchpadMoved && elapsed < 0.45 {
-            if touchpadTwoFinger {
+        let wasMoved = touchpadMoved
+        let wasTwoFinger = touchpadTwoFinger
+        let wasLongPress = touchpadLongPressFired
+        resetTouchpadState()
+
+        if !wasMoved && !wasLongPress {
+            if wasTwoFinger {
                 LiSendMouseButtonEvent(0x07, 0x03)
                 LiSendMouseButtonEvent(0x08, 0x03)
             } else {
@@ -231,10 +259,17 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
                 LiSendMouseButtonEvent(0x08, 0x01)
             }
         }
+    }
 
+    private func resetTouchpadState() {
+        touchpadLongPressTask?.cancel()
+        touchpadLongPressTask = nil
         touchpadCentroid = nil
         touchpadMoved = false
         touchpadTwoFinger = false
+        touchpadLongPressFired = false
+        touchpadMoveRemainderX = 0
+        touchpadMoveRemainderY = 0
     }
 
     private func centroid(of contacts: [ObjectIdentifier: TouchpadContact]) -> CGPoint {
@@ -268,9 +303,7 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
         suppressedTouches.removeAll()
         suppressedSpatialTouches.removeAll()
         touchpadContacts.removeAll()
-        touchpadCentroid = nil
-        touchpadMoved = false
-        touchpadTwoFinger = false
+        resetTouchpadState()
     }
 
     /// Forwards curved 3D RealityKit spatial pinch events using unprojected `[0, 1]²` UV coordinates.

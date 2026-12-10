@@ -115,18 +115,24 @@ struct StreamWindowRootView: View {
                             )
                         }
                     ) { _ in
-                        StreamWindowView(
-                            model: model,
-                            onExit: {
-                                exitStream(for: model)
-                            },
-                            onOpen3DSettings: {
-                                openWindow(id: "stream-3d-settings")
-                            },
-                            onDismissSettings: {
-                                dismissWindow(id: "stream-settings-window")
+                        GeometryReader { proxy in
+                            StreamWindowView(
+                                model: model,
+                                onExit: {
+                                    exitStream(for: model)
+                                },
+                                onOpen3DSettings: {
+                                    openWindow(id: "stream-3d-settings")
+                                },
+                                onDismissSettings: {
+                                    dismissWindow(id: "stream-settings-window")
+                                }
+                            )
+                            .onChange(of: proxy.size) { _, size in
+                                guard size.width >= 200, size.height >= 200 else { return }
+                                StreamWindowSizeStore.save(size)
                             }
-                        )
+                        }
                     }
                     .id(ObjectIdentifier(model))
                 } else {

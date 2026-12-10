@@ -1174,14 +1174,15 @@ final class StreamVideoSurfaceRuntime {
         guard collisionEnabled != enabled else { return }
         collisionEnabled = enabled
         if enabled {
-            if let shape = currentCollisionShape {
-                screen?.components.set(CollisionComponent(shapes: [shape]))
-            }
+            screen?.components.set(InputTargetComponent(allowedInputTypes: .all))
             if let geometry = planeGeometry {
                 scheduleColliderCook(for: geometry)
             }
         } else {
+            colliderCooker.cancel()
+            currentCollisionShape = nil
             screen?.components.set(CollisionComponent(shapes: []))
+            screen?.components.remove(InputTargetComponent.self)
         }
     }
 
@@ -1199,6 +1200,8 @@ final class StreamVideoSurfaceRuntime {
         }
         if collisionEnabled {
             scheduleColliderCook(for: geometry)
+        } else {
+            currentCollisionShape = nil
         }
         return true
     }

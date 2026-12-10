@@ -216,7 +216,7 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
         } else {
             _ = view?.becomeFirstResponder()
         }
-        let shouldLock = value && (mode == .relative || StreamPresentation.shared.isImmersiveModeActive)
+        let shouldLock = value && StreamPresentation.shared.isImmersiveModeActive
         view?.setPointerLocked(shouldLock)
         pointerInteraction?.invalidate()
         onCaptureChanged?(value)

@@ -23,8 +23,6 @@ struct StreamWindowView: View {
     private let onDismissSettings: (() -> Void)?
 
     @State private var showRestartPrompt = false
-    @State private var windowScene: UIWindowScene?
-    @State private var hasRestoredInitialSize = false
     init(
         model: StreamSessionModel,
         onExit: @escaping () -> Void,
@@ -44,7 +42,6 @@ struct StreamWindowView: View {
 
     private var usesCurvedSpatialInput: Bool {
         settings.screenCurvature > 0.5
-            && settings.mouseInputMode != .touchpad
             && !model.isMouseCaptured
             && !model.showSBSConfirm
     }
@@ -196,24 +193,8 @@ struct StreamWindowView: View {
             Text("Restarting keeps this window open and reconnects to the host.")
         }
         .task { await model.startWhenReady() }
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .onChange(of: proxy.size) { _, size in
-                        guard hasRestoredInitialSize,
-                              size.width >= 200,
-                              size.height >= 200 else { return }
-                        StreamWindowSizeStore.save(size)
-                    }
-            }
-        )
-        .background(WindowSceneReader { scene in
-            guard let scene else { return }
-            windowScene = scene
-            restoreSavedWindowSizeIfNeeded(for: scene)
-        })
         .onChange(of: model.streamAspect) { _, newAspect in
-            (windowScene ?? model.inputView.window?.windowScene)?
+            model.inputView.window?.windowScene?
                 .lockStreamAspect(newAspect, preferredSize: nil)
         }
         .onAppear {
@@ -221,7 +202,7 @@ struct StreamWindowView: View {
                 "[Stream] window content appeared view=%@ window=%@",
                 mvLogPointer(model.inputView), mvLogPointer(model.inputView.window)
             )
-            model.inputView.isUserInteractionEnabled = !model.showSBSConfirm
+            model.inputView.isUserInteractionEnabled = !model.showSBSConfirm && !usesCurvedSpatialInput
             if let scene = model.inputView.window?.windowScene {
                 model.setBackgrounded(StreamSessionModel.isBackgrounded(for: scene.activationState))
             }
@@ -229,27 +210,13 @@ struct StreamWindowView: View {
         .onChange(of: model.showSBSConfirm) { _, showing in
             // While the confirmation card floats over the picture, let its
             // buttons receive the pinch instead of forwarding it to the host.
-            model.inputView.isUserInteractionEnabled = !showing
+            model.inputView.isUserInteractionEnabled = !showing && !usesCurvedSpatialInput
+        }
+        .onChange(of: usesCurvedSpatialInput) { _, curved in
+            model.inputView.isUserInteractionEnabled = !model.showSBSConfirm && !curved
         }
         .modifier(StreamInputSettingsObserver(model: model, settings: settings))
         .modifier(StreamVideoSettingsObserver(model: model, settings: settings))
-    }
-
-    /// Re-applies the persisted window size once the modal is attached to the
-    /// live scene, in case the early pre-presentation geometry request was
-    /// superseded by the scene's `.defaultSize`.
-    private func restoreSavedWindowSizeIfNeeded(for scene: UIWindowScene) {
-        guard !hasRestoredInitialSize else { return }
-        hasRestoredInitialSize = true
-        guard let saved = StreamWindowSizeStore.savedSize,
-              let target = UIWindowScene.targetStreamSize(
-                  forAspect: model.streamAspect,
-                  referenceSize: saved
-              ) else { return }
-        let current = scene.effectiveGeometry.coordinateSpace.bounds.size
-        if abs(current.width - target.width) > 4 || abs(current.height - target.height) > 4 {
-            scene.lockStreamAspect(model.streamAspect, preferredSize: saved)
-        }
     }
 
 }
@@ -373,7 +340,6 @@ private struct StreamControlsView: View {
 
     private var usesCurvedSpatialInput: Bool {
         settings.screenCurvature > 0.5
-            && settings.mouseInputMode != .touchpad
             && !model.isMouseCaptured
             && !model.showSBSConfirm
     }

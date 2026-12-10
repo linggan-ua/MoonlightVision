@@ -198,6 +198,17 @@ private struct StreamImmersiveContent: View {
                 model.refreshSBSLayout()
                 syncLayoutParameters(rebuildCollision: true)
             }
+            .onChange(of: settings.mouseInputMode) { _, _ in
+                model.refreshChromeVisibility()
+            }
+            .onChange(of: model.isMouseCaptured) { _, captured in
+                runtime.updateOverlayPositions(
+                    showSBSConfirm: model.showSBSConfirm,
+                    hasActivePanel: activePanel != nil,
+                    showKeyboard: showKeyboard,
+                    isMouseCaptured: captured
+                )
+            }
             .onChange(of: model.hidesStreamChrome) { _, _ in
                 if model.hidesStreamChrome {
                     activePanel = nil
@@ -263,7 +274,8 @@ private struct StreamImmersiveContent: View {
             runtime.updateOverlayPositions(
                 showSBSConfirm: model.showSBSConfirm,
                 hasActivePanel: activePanel != nil,
-                showKeyboard: showKeyboard
+                showKeyboard: showKeyboard,
+                isMouseCaptured: model.isMouseCaptured
             )
         } attachments: {
             Attachment(id: "immersiveControlBar") {
@@ -283,13 +295,17 @@ private struct StreamImmersiveContent: View {
             }
 
             Attachment(id: "immersivePointerSurface") {
-                // Full-screen transparent UIKit surface attached in front of the
-                // curved screen. Unmounts immediately once isImmersiveModeActive
-                // turns false so it never steals model.inputView back from the
-                // 2D stream window during handoff.
+                // Microscopic non-interactive host while uncaptured (so it keeps
+                // physical keyboard first-responder alive without ever blocking
+                // gaze on the control bar or drag bar); expands to cover the
+                // screen only while mouse capture is active so prefersPointerLocked
+                // engages cleanly for free cursor movement.
                 if StreamPresentation.shared.isImmersiveModeActive {
-                    StreamWindowInputViewRepresentable(view: model.inputView)
-                        .frame(width: 1280, height: max(1280 * CGFloat(screenAspect), 320))
+                    StreamWindowInputViewRepresentable(view: model.inputView, supportsPointerLock: true)
+                        .frame(
+                            width: model.isMouseCaptured ? 1280 : 1,
+                            height: model.isMouseCaptured ? max(1280 * CGFloat(screenAspect), 320) : 1
+                        )
                         .allowsHitTesting(model.isMouseCaptured)
                 } else {
                     Color.clear.frame(width: 1, height: 1)
@@ -445,6 +461,7 @@ private final class StreamImmersiveRuntime {
     var sbsConfirmAttachment: ViewAttachmentEntity?
     var planeHost: StreamVideoPlaneMesh.Host?
     var planeGeometry: StreamVideoPlaneMesh.Geometry?
+    private var screenColliderTask: Task<Void, Never>?
 
     private var sbsMaterial: ShaderGraphMaterial?
     private var lastDrawableQueue: TextureResource.DrawableQueue?
@@ -1655,10 +1672,14 @@ private final class StreamImmersiveRuntime {
 
         if rebuildCollision {
             let capturedGeometry = geometry
-            Task { @MainActor [weak self] in
+            screenColliderTask?.cancel()
+            screenColliderTask = Task { @MainActor [weak self] in
                 guard let self,
+                      !Task.isCancelled,
                       let collisionMesh = try? StreamVideoPlaneMesh.makeMesh(capturedGeometry),
-                      let shape = try? await ShapeResource.generateStaticMesh(from: collisionMesh) else { return }
+                      let shape = try? await ShapeResource.generateStaticMesh(from: collisionMesh),
+                      !Task.isCancelled,
+                      self.planeGeometry == capturedGeometry else { return }
                 self.screenEntity.components.set(CollisionComponent(shapes: [shape]))
             }
         }
@@ -1733,18 +1754,23 @@ private final class StreamImmersiveRuntime {
         rightResizeEntity.orientation = simd_quatf(angle: -halfAngle, axis: SIMD3<Float>(0, 1, 0))
     }
 
+    private var isMouseCapturedActive = false
+
     func updateOverlayPositions(
         for geometry: StreamVideoPlaneMesh.Geometry? = nil,
         showSBSConfirm: Bool,
         hasActivePanel: Bool? = nil,
-        showKeyboard: Bool? = nil
+        showKeyboard: Bool? = nil,
+        isMouseCaptured: Bool? = nil
     ) {
+        if let isMouseCaptured {
+            isMouseCapturedActive = isMouseCaptured
+        }
         let geom = geometry ?? planeGeometry
         guard let geom else { return }
         let halfHeight = (geom.physicalWidth * geom.aspect) * 0.5
         let metrics = StreamVideoPlaneMesh.metrics(for: geom)
         let centerZ: Float = metrics.radius.isFinite ? -metrics.sagitta * 0.5 : 0
-        // Frontmost Z of the curved screen (left/right edges sit at +sagitta/2).
         let frontmostScreenZ: Float = metrics.radius.isFinite ? metrics.sagitta * 0.5 : 0
         // Scale the top capsule bar and floating panels more generously with
         // screen width & viewing distance so they stay legible on giant walls.
@@ -1765,10 +1791,15 @@ private final class StreamImmersiveRuntime {
             bar.position = SIMD3<Float>(0, barY, barZ)
         }
         if let pointerSurface = pointerSurfaceAttachment {
-            let baseAttachmentWidthMeters: Float = 1280.0 / 1360.0
-            let surfaceScale = max(geom.physicalWidth / baseAttachmentWidthMeters, 0.2)
-            pointerSurface.scale = SIMD3<Float>(repeating: surfaceScale)
-            pointerSurface.position = SIMD3<Float>(0, 0, frontmostScreenZ + 0.004)
+            if isMouseCapturedActive {
+                let baseAttachmentWidthMeters: Float = 1280.0 / 1360.0
+                let surfaceScale = max(geom.physicalWidth / baseAttachmentWidthMeters, 0.2)
+                pointerSurface.scale = SIMD3<Float>(repeating: surfaceScale)
+                pointerSurface.position = SIMD3<Float>(0, 0, frontmostScreenZ + 0.004)
+            } else {
+                pointerSurface.scale = SIMD3<Float>(repeating: 0.001)
+                pointerSurface.position = SIMD3<Float>(0, 0, centerZ - 0.5)
+            }
         }
         // Dedicated floating popover panel hangs cleanly below the top control bar
         // (or rises cleanly above the bottom control bar), protruding slightly in Z.

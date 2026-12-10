@@ -22,6 +22,14 @@ struct ChangelogEntry: Identifiable {
 enum Changelog {
     static let entries: [ChangelogEntry] = [
         ChangelogEntry(
+            id: "0.1.0-6",
+            build: 6,
+            version: "Version 0.1.0 (Build 6) · 2026-12-10",
+            bullets: [
+                ChangelogBullet(id: "input", text: "changelog.b6.input"),
+            ]
+        ),
+        ChangelogEntry(
             id: "0.1.0-5",
             build: 5,
             version: "Version 0.1.0 (Build 5) · 2026-12-09",

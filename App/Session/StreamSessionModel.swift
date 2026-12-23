@@ -917,6 +917,7 @@ final class StreamSessionModel {
         // Receive raw gamepad events instead of letting visionOS turn them into
         // gaze/pinch events on the focused view.
         let gameController = GCEventInteraction()
+        gameController.handledEventTypes = .gamepad
         gameController.receivesEventsInView = false
         inputView.addInteraction(gameController)
         gameControllerInteraction = gameController

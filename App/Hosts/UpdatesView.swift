@@ -26,6 +26,7 @@ enum Changelog {
             build: 7,
             version: "Version 0.1.0 (Build 7) · 2026-12-23",
             bullets: [
+                ChangelogBullet(id: "gamepad", text: "changelog.b7.gamepad"),
                 ChangelogBullet(id: "scroll", text: "changelog.b7.scroll"),
                 ChangelogBullet(id: "scrollSpeed", text: "changelog.b7.scrollSpeed"),
                 ChangelogBullet(id: "icon", text: "changelog.b7.icon"),

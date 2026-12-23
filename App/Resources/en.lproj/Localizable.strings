@@ -302,6 +302,7 @@
 "Changelog" = "Changelog";
 "What's New" = "What's New";
 "Got it" = "Got it";
+"changelog.b7.gamepad" = "Fixed Bluetooth gamepad A/B/X/Y and D-pad buttons intermittently failing due to visionOS intercepting them as gaze/pinch gestures.";
 "changelog.b7.scroll" = "Calibrated default scroll sensitivity for Magic Mouse and trackpads, fixing overly fast and duplicate scroll events on Magic Mouse.";
 "changelog.b7.scrollSpeed" = "Added a \"Scroll Speed\" slider (0.10× – 3.00×) under Settings → Input for live adjustment across mouse wheel, trackpad, and two-finger touchpad scrolling.";
 "changelog.b7.icon" = "Updated the app icon.";

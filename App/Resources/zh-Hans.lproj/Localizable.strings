@@ -302,6 +302,7 @@
 "Changelog" = "更新日志";
 "What's New" = "更新内容";
 "Got it" = "知道了";
+"changelog.b7.gamepad" = "修复蓝牙手柄 A/B/X/Y 与十字键被系统误转为注视捏合导致时灵时不灵的问题。";
 "changelog.b7.scroll" = "优化妙控鼠标与触控板的默认滚动灵敏度，修复妙控鼠标滚动过快及重复上报的问题。";
 "changelog.b7.scrollSpeed" = "设置 → 输入中新增「滚动速度」滑块（0.10× – 3.00×），支持实时调节滚轮、触控板与双指滑动的滚动速度。";
 "changelog.b7.icon" = "更新应用图标。";

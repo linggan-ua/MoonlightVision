@@ -113,6 +113,7 @@
 "Invert Scroll Direction" = "Invert Scroll Direction";
 "Show Local Cursor" = "Show Local Cursor";
 "Pointer Speed" = "Pointer Speed";
+"Scroll Speed" = "Scroll Speed";
 "While the mouse is captured, the first gaze tap releases capture without sending a touch to the host. Later taps are sent normally." = "While the mouse is captured, the first gaze tap releases capture without sending a touch to the host. Later taps are sent normally.";
 "Hide Controls While Captured" = "Hide Controls While Captured";
 "Hides the control bar, system cursor, and window resizing while the mouse is captured." = "Hides the control bar, system cursor, and window resizing while the mouse is captured.";
@@ -301,6 +302,9 @@
 "Changelog" = "Changelog";
 "What's New" = "What's New";
 "Got it" = "Got it";
+"changelog.b7.scroll" = "Calibrated default scroll sensitivity for Magic Mouse and trackpads, fixing overly fast and duplicate scroll events on Magic Mouse.";
+"changelog.b7.scrollSpeed" = "Added a \"Scroll Speed\" slider (0.10× – 3.00×) under Settings → Input for live adjustment across mouse wheel, trackpad, and two-finger touchpad scrolling.";
+"changelog.b7.icon" = "Updated the app icon.";
 "changelog.b6.input" = "Fixed a bug with input hit-testing.";
 "changelog.b5.immersive" = "New Immersive Space Mode: enter it from the control bar for an unbounded curved screen (similar to a Mac virtual display). Works with system immersive environments, with screen-anchored spatial audio and a movable/resizable/dockable virtual keyboard.";
 "changelog.b5.window" = "Stream window size and aspect fixes: after changing resolution/aspect and restarting in place, the visionOS window now resizes to the new ratio while preserving its visual area. The host app is relaunched automatically so the host applies the new display mode.";

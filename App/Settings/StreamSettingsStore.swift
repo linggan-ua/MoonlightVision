@@ -137,6 +137,7 @@ final class StreamSettingsStore {
     private static let suppressRestoreTapKey = "mv.suppressRestoreTap"
     private static let invertScrollKey = "mv.invertScroll"
     private static let mousePointerSpeedKey = "mv.mousePointerSpeed"
+    private static let mouseScrollSpeedKey = "mv.mouseScrollSpeed"
     private static let showLocalCursorKey = "mv.showLocalCursor"
     private static let hdrSdrBrightnessKey = "mv.hdrSdrBrightness"
     private static let hdrHighlightHeadroomKey = "mv.hdrHighlightHeadroom"
@@ -252,6 +253,12 @@ final class StreamSettingsStore {
     var mousePointerSpeed: Double = 1.0 {
         didSet {
             UserDefaults.standard.set(mousePointerSpeed, forKey: Self.mousePointerSpeedKey)
+        }
+    }
+    /// Multiplier for mouse, trackpad, and touchpad scroll sensitivity.
+    var scrollSpeed: Double = 1.0 {
+        didSet {
+            UserDefaults.standard.set(scrollSpeed, forKey: Self.mouseScrollSpeedKey)
         }
     }
     /// Draw a local cursor over the picture while the mouse is captured.
@@ -483,6 +490,9 @@ final class StreamSettingsStore {
         if UserDefaults.standard.object(forKey: Self.mousePointerSpeedKey) != nil {
             mousePointerSpeed = UserDefaults.standard.double(forKey: Self.mousePointerSpeedKey)
         }
+        if UserDefaults.standard.object(forKey: Self.mouseScrollSpeedKey) != nil {
+            scrollSpeed = min(max(UserDefaults.standard.double(forKey: Self.mouseScrollSpeedKey), 0.10), 3.0)
+        }
         showLocalCursor = UserDefaults.standard.bool(forKey: Self.showLocalCursorKey)
         if UserDefaults.standard.object(forKey: Self.hdrSdrBrightnessKey) != nil {
             hdrSdrBrightness = UserDefaults.standard.double(forKey: Self.hdrSdrBrightnessKey)
@@ -611,6 +621,7 @@ final class StreamSettingsStore {
         suppressRestoreTap = true
         invertScroll = false
         mousePointerSpeed = 1.0
+        scrollSpeed = 1.0
         showLocalCursor = false
         hdrSdrBrightness = HDRDefault.sdrBrightness
         hdrHighlightHeadroom = HDRDefault.highlightHeadroom

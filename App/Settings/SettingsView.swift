@@ -499,6 +499,11 @@ struct SettingsView: View {
                         value: String(format: "%.2f×", settings.mousePointerSpeed)
                     )
                     Slider(value: $settings.mousePointerSpeed, in: 0.25...3.0, step: 0.05)
+                    LabeledContent(
+                        "Scroll Speed",
+                        value: String(format: "%.2f×", settings.scrollSpeed)
+                    )
+                    Slider(value: $settings.scrollSpeed, in: 0.10...3.0, step: 0.05)
                     Toggle("Swap A/B and X/Y", isOn: $settings.swapABXY)
                     Toggle("Multiple Controllers", isOn: $settings.multiController)
                 }

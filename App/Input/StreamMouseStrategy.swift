@@ -423,9 +423,9 @@ final class MouseScrollRecognizers: NSObject {
         let translation = gesture.translation(in: view)
         let height = max(view.bounds.height, 1)
         let width = max(view.bounds.width, 1)
-        // One full view height of travel is WHEEL_DELTA * 20 high-resolution
-        // units.
-        let multiplier: CGFloat = 120 * 20
+        // One full view height of travel is WHEEL_DELTA * 10 high-resolution
+        // units (calibrated for Magic Mouse / trackpad continuous scrolling).
+        let multiplier: CGFloat = 120 * 10
         let dy = Int32(clamping: Int(((translation.y - lastTranslation.y) / height) * multiplier))
         let dx = Int32(clamping: Int(((translation.x - lastTranslation.x) / width) * multiplier))
         if dy != 0 || dx != 0 {

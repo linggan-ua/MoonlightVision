@@ -113,6 +113,7 @@
 "Invert Scroll Direction" = "反转滚轮方向";
 "Show Local Cursor" = "显示本地光标";
 "Pointer Speed" = "指针速度";
+"Scroll Speed" = "滚动速度";
 "While the mouse is captured, the first gaze tap releases capture without sending a touch to the host. Later taps are sent normally." = "鼠标被捕获时，第一次注视点击只退出捕获，不会把这次触摸发送到主机；之后的点击才正常发送。";
 "Hide Controls While Captured" = "捕获鼠标时隐藏控制条";
 "Hides the control bar, system cursor, and window resizing while the mouse is captured." = "鼠标被捕获时隐藏控制条、系统光标，并禁用窗口缩放。";
@@ -301,6 +302,9 @@
 "Changelog" = "更新日志";
 "What's New" = "更新内容";
 "Got it" = "知道了";
+"changelog.b7.scroll" = "优化妙控鼠标与触控板的默认滚动灵敏度，修复妙控鼠标滚动过快及重复上报的问题。";
+"changelog.b7.scrollSpeed" = "设置 → 输入中新增「滚动速度」滑块（0.10× – 3.00×），支持实时调节滚轮、触控板与双指滑动的滚动速度。";
+"changelog.b7.icon" = "更新应用图标。";
 "changelog.b6.input" = "修复输入命中错误的 bug";
 "changelog.b5.immersive" = "新增「沉浸式空间模式」：控制栏一键进入沉浸式空间模式，可实现无边界曲面巨幕（类似Mac虚拟显示器的体验）；可配合系统虚拟环境使用，并支持跟随屏幕的空间音频、可拖动/缩放/磁吸的虚拟键盘。";
 "changelog.b5.window" = "串流窗口尺寸与宽高比修复：更改分辨率/宽高比后原地重启，visionOS 窗口会按新比例调整并保持视觉面积；主机 App 会自动重新启动，让主机同步应用新的显示模式。";

@@ -41,10 +41,13 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
     var onCaptureChanged: (@MainActor (Bool) -> Void)?
     private var hasGCMouse = false
     private var lastGCMouseActivity = Date.timeIntervalSinceReferenceDate
+    private var lastGCMouseScrollActivity: TimeInterval = 0
     private var pointerFallbackArmed = false
     private var running = false
     private var moveRemainderX: Float = 0
     private var moveRemainderY: Float = 0
+    private var scrollRemainderX: Float = 0
+    private var scrollRemainderY: Float = 0
     private let localCursor: StreamLocalCursor
 
     /// Diagnostics: one-shot logs that show which input path is live.
@@ -87,13 +90,24 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
 
         scroll.onHighResScroll = { [weak self] x, y in
             guard let self, self.captured else { return }
-            let sign: Int32 = StreamSettingsStore.shared.invertScroll ? -1 : 1
-            self.sender.highResScroll(y: y * sign, x: x)
+            // Magic Mouse can report scroll via both GCMouse.scroll and UIKit's
+            // continuous scroll recognizer; avoid double-forwarding the same swipe.
+            guard Date.timeIntervalSinceReferenceDate - self.lastGCMouseScrollActivity >= 0.15 else { return }
+            let settings = StreamSettingsStore.shared
+            let speed = Float(settings.scrollSpeed)
+            let sign: Float = settings.invertScroll ? -1 : 1
+            self.sendScaledHighResScroll(dx: Float(x) * speed, dy: Float(y) * speed * sign)
         }
         scroll.onDiscreteScroll = { [weak self] x, y in
             guard let self, self.captured else { return }
-            let sign: Int32 = StreamSettingsStore.shared.invertScroll ? -1 : 1
-            self.sender.scroll(y: y * sign, x: x)
+            guard Date.timeIntervalSinceReferenceDate - self.lastGCMouseScrollActivity >= 0.15 else { return }
+            let settings = StreamSettingsStore.shared
+            let speed = Float(settings.scrollSpeed)
+            let sign: Float = settings.invertScroll ? -1 : 1
+            self.sendScaledHighResScroll(
+                dx: Float(x) * 120 * speed,
+                dy: Float(y) * 120 * speed * sign
+            )
         }
         scroll.install(on: view)
 
@@ -127,15 +141,21 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
                 // below treats a scroll-only sequence as "mouse gone", arms the
                 // trackpad fallback, and the next hover jumps the pointer to an
                 // absolute position.
-                self.lastGCMouseActivity = Date.timeIntervalSinceReferenceDate
+                let now = Date.timeIntervalSinceReferenceDate
+                self.lastGCMouseActivity = now
+                self.lastGCMouseScrollActivity = now
                 self.pointerFallbackArmed = false
-                // The physical wheel is forwarded through GCMouse.scroll; the
-                // pan recognizers only cover trackpads.
-                let sign: Float = StreamSettingsStore.shared.invertScroll ? -1 : 1
-                let y = Int32(clamping: Int((vertical * 120 * sign).rounded()))
-                let x = Int32(clamping: Int((horizontal * 120).rounded()))
-                guard x != 0 || y != 0 else { return }
-                self.sender.highResScroll(y: y, x: x)
+                // Calibrate GCMouse.scroll (Magic Mouse emits high-frequency
+                // touch-surface deltas that are overly sensitive at ×120) and
+                // apply the user's Scroll Speed multiplier with remainder
+                // accumulation so low speeds stay smooth.
+                let settings = StreamSettingsStore.shared
+                let sign: Float = settings.invertScroll ? -1 : 1
+                let scale: Float = 40.0 * Float(settings.scrollSpeed)
+                self.sendScaledHighResScroll(
+                    dx: horizontal * scale,
+                    dy: vertical * scale * sign
+                )
             },
             presence: { [weak self] present in
                 self?.handlePresence(present)
@@ -558,8 +578,24 @@ final class TouchscreenGCMouseStrategy: NSObject, StreamMouseStrategy, UIPointer
         Date.timeIntervalSinceReferenceDate - lastGCMouseActivity >= 0.15
     }
 
+    private func sendScaledHighResScroll(dx: Float, dy: Float) {
+        scrollRemainderX += dx
+        scrollRemainderY += dy
+        let wholeX = scrollRemainderX.rounded(.towardZero)
+        let wholeY = scrollRemainderY.rounded(.towardZero)
+        guard wholeX != 0 || wholeY != 0 else { return }
+        scrollRemainderX -= wholeX
+        scrollRemainderY -= wholeY
+        sender.highResScroll(
+            y: Int32(clamping: Int(wholeY)),
+            x: Int32(clamping: Int(wholeX))
+        )
+    }
+
     private func resetAccumulators() {
         moveRemainderX = 0
         moveRemainderY = 0
+        scrollRemainderX = 0
+        scrollRemainderY = 0
     }
 }

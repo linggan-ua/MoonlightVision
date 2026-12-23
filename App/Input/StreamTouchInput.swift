@@ -200,9 +200,11 @@ final class StreamTouchInput: StreamDirectTouchDelegate {
                 let dy = centre.y - previous.y
                 if abs(dx) + abs(dy) > 0.5 {
                     touchpadMoved = true
+                    let settings = StreamSettingsStore.shared
                     let height = max(view.bounds.height, 1)
-                    let multiplier = 120.0 * 20.0 / height
-                    let scrollY = Int32(clamping: Int((dy * multiplier).rounded()))
+                    let multiplier = 120.0 * 10.0 * settings.scrollSpeed / height
+                    let sign = settings.invertScroll ? -1.0 : 1.0
+                    let scrollY = Int32(clamping: Int((dy * multiplier * sign).rounded()))
                     let scrollX = Int32(clamping: Int((-dx * multiplier).rounded()))
                     if scrollY != 0 {
                         LiSendHighResScrollEvent(Int16(clamping: scrollY))

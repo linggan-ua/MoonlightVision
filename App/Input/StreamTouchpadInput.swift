@@ -201,8 +201,10 @@ final class StreamTouchpadInput: NSObject {
                     }
                 } else if state.moved, abs(dx) + abs(dy) > 0.25 {
                     if spatialTouches.count >= 2 {
-                        let multiplier = 120.0 * 20.0 / 720.0
-                        let scrollY = Int32(clamping: Int((dy * multiplier).rounded()))
+                        let settings = StreamSettingsStore.shared
+                        let multiplier = 120.0 * 10.0 * settings.scrollSpeed / 720.0
+                        let sign = settings.invertScroll ? -1.0 : 1.0
+                        let scrollY = Int32(clamping: Int((dy * multiplier * sign).rounded()))
                         let scrollX = Int32(clamping: Int((-dx * multiplier).rounded()))
                         if scrollY != 0 {
                             LiSendHighResScrollEvent(Int16(clamping: scrollY))
